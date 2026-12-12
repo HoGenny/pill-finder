@@ -1,0 +1,209 @@
+import { Image } from 'expo-image';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+
+import { Button } from '@/components/button';
+import { Chip } from '@/components/chip';
+import { Notice } from '@/components/notice';
+import { PillRow } from '@/components/pill-row';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { COLORS, pills, SHAPES } from '@/data/pills';
+import { useTheme } from '@/hooks/use-theme';
+import { emptyFilters, hasFilters, narrow, type Filters } from '@/lib/narrow';
+import { recognizer } from '@/lib/recognizer';
+import type { Candidate } from '@/lib/types';
+
+const TOP_K = 5;
+
+export default function ResultScreen() {
+  const { uri } = useLocalSearchParams<{ uri?: string }>();
+  const theme = useTheme();
+  // 어느 사진의 결과인지 함께 저장해서, 사진이 바뀌면 이전 결과 대신 로딩을 보여 준다.
+  const [result, setResult] = useState<{ uri: string; candidates: Candidate[] } | null>(null);
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
+
+  useEffect(() => {
+    if (!uri) return;
+    let cancelled = false;
+    recognizer
+      .recognize(uri, pills, TOP_K)
+      .catch(() => [])
+      .then((found) => {
+        if (!cancelled) setResult({ uri, candidates: found });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uri]);
+
+  const loading = Boolean(uri) && result?.uri !== uri;
+  const candidates = useMemo(() => (uri && result?.uri === uri ? result.candidates : []), [uri, result]);
+
+  const filtering = hasFilters(filters);
+  const { items: shown, total } = useMemo(
+    () => (filtering ? narrow(candidates, pills, filters) : { items: candidates, total: candidates.length }),
+    [filtering, candidates, filters],
+  );
+
+  const toggle = (key: 'shape' | 'color', value: string) =>
+    setFilters((f) => ({ ...f, [key]: f[key] === value ? undefined : value }));
+
+  const listTitle = filtering
+    ? total > shown.length
+      ? `조건에 맞는 약 ${total.toLocaleString()}개 중 ${shown.length}개 (조건을 더 넣어 좁혀 보세요)`
+      : `조건에 맞는 약 ${total}개`
+    : uri
+      ? `가능성 높은 후보 ${shown.length}개`
+      : '모양·색·각인을 골라 찾아보세요';
+
+  return (
+    <ThemedView style={styles.screen}>
+      <Stack.Screen options={{ title: uri ? '인식 결과' : '조건으로 찾기' }} />
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled">
+        {uri && (
+          <View style={styles.photoRow}>
+            <Image source={{ uri }} style={styles.photo} contentFit="cover" />
+            <View style={styles.photoText}>
+              <ThemedText type="smallBold">찍은 사진</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                후보에 원하는 약이 없으면 아래에서 모양·색·각인으로 좁혀 보세요.
+              </ThemedText>
+            </View>
+          </View>
+        )}
+
+        {uri && !recognizer.isModel && (
+          <Notice>아직 학습한 모델이 연결되지 않아 후보 순서와 확률은 임의로 만든 값이에요.</Notice>
+        )}
+
+        <View style={styles.section}>
+          <ThemedText type="smallBold">{listTitle}</ThemedText>
+          {loading ? (
+            <View style={styles.loading}>
+              <ActivityIndicator color={theme.accent} />
+              <ThemedText type="small" themeColor="textSecondary">
+                알약을 살펴보는 중…
+              </ThemedText>
+            </View>
+          ) : shown.length > 0 ? (
+            <View style={styles.list}>
+              {shown.map((c, i) => (
+                <PillRow key={c.pill.id} candidate={c} rank={filtering ? undefined : i + 1} showScore={!filtering} />
+              ))}
+            </View>
+          ) : (
+            filtering && (
+              <ThemedText type="small" themeColor="textSecondary">
+                조건에 맞는 약이 없어요. 조건을 하나씩 풀어 보세요.
+              </ThemedText>
+            )
+          )}
+        </View>
+
+        <ThemedView type="backgroundElement" style={styles.filters}>
+          <ThemedText type="smallBold">각인 (알약에 새겨진 글자)</ThemedText>
+          <TextInput
+            value={filters.imprint}
+            onChangeText={(imprint) => setFilters((f) => ({ ...f, imprint }))}
+            placeholder="예: AB 10"
+            placeholderTextColor={theme.textSecondary}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            style={[styles.input, { color: theme.text, backgroundColor: theme.background, borderColor: theme.border }]}
+          />
+
+          <ThemedText type="smallBold">모양</ThemedText>
+          <View style={styles.chips}>
+            {SHAPES.map((shape) => (
+              <Chip
+                key={shape}
+                label={shape}
+                selected={filters.shape === shape}
+                onPress={() => toggle('shape', shape)}
+              />
+            ))}
+          </View>
+
+          <ThemedText type="smallBold">색</ThemedText>
+          <View style={styles.chips}>
+            {COLORS.map(({ name, swatch }) => (
+              <Chip
+                key={name}
+                label={name}
+                swatch={swatch}
+                selected={filters.color === name}
+                onPress={() => toggle('color', name)}
+              />
+            ))}
+          </View>
+
+          {filtering && <Button label="조건 지우기" variant="plain" onPress={() => setFilters(emptyFilters)} />}
+        </ThemedView>
+
+        <Notice>결과는 참고용이에요. 복용하기 전에는 반드시 약사나 의사에게 확인하세요.</Notice>
+      </ScrollView>
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  content: {
+    padding: Spacing.three,
+    gap: Spacing.three,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+  },
+  photoRow: {
+    flexDirection: 'row',
+    gap: Spacing.three - 4,
+    alignItems: 'center',
+  },
+  photo: {
+    width: 88,
+    height: 88,
+    borderRadius: 14,
+  },
+  photoText: {
+    flex: 1,
+    gap: Spacing.one,
+  },
+  section: {
+    gap: Spacing.two,
+  },
+  loading: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    alignItems: 'center',
+    paddingVertical: Spacing.three,
+  },
+  list: {
+    gap: Spacing.two,
+  },
+  filters: {
+    padding: Spacing.three,
+    borderRadius: 16,
+    gap: Spacing.two + 2,
+  },
+  input: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
+    paddingHorizontal: Spacing.three - 4,
+    paddingVertical: Spacing.two + 2,
+    fontSize: 16,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two - 2,
+  },
+});

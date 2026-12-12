@@ -1,0 +1,28 @@
+# 비밀 값
+.env
+.env.*
+!.env.example
+
+# 학습 데이터와 모델 (용량이 크고 AI Hub 데이터는 재배포 불가)
+ml/data/
+ml/runs/
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.pte
+
+# Python
+__pycache__/
+.venv/
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# Claude·AI 에이전트 설정 (로컬 전용)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.mcp.json
