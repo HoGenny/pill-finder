@@ -9,8 +9,8 @@ AI Hub 사진 묶음은 하나에 약 50종씩 들어 있고 크기가 13~95GB�
     이 값은 "성분이 흔한가"라서 같은 성분의 오리지널(타이레놀)과 복제약을 구별하지 못한다. 집에 흔한 상표약이
     든 묶음은 따로 --extra 로 넣는다 (아래 FAMOUS로 어느 묶음에 있는지 보여 준다).
 
-    python3 ml/scripts/pick_bundles.py                    # 기본: 예산 400GB, 검증 묶음(VS) 제외
-    python3 ml/scripts/pick_bundles.py --budget 300 --extra TS_21,TS_50
+    python3 ml/scripts/pick_bundles.py                    # 기본: 예산 400GB, 상표약 묶음 3개 포함, 검증 묶음(VS) 제외
+    python3 ml/scripts/pick_bundles.py --budget 300 --extra TS_21,TS_3
 
 필요한 것: ml/data/aihub_inventory.json (scripts/aihub_inventory.py), ml/data/ingredients_raw.json (scripts/fetch_dur.py),
 mobile/src/data/pills.json. 결과는 ml/data/next_bundles.json (데이터셋 내용이라 git 제외). 화면에는 묶음 단위만 낸다.
@@ -49,7 +49,9 @@ def drug_scores(pills: dict[str, dict]) -> dict[str, float]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--budget', type=float, default=400, help='새로 받을 사진 묶음 크기 합 (GB)')
-    parser.add_argument('--extra', default='', help='꼭 넣을 묶음 (쉼표로, 예: TS_21,TS_3). 예산에 포함된다')
+    # 기본으로 넣는 작은 상표약 묶음: TS_21(부루펜·삐콤·액티피드·우루사·인사돌), TS_50(디오반·엑스포지·코자·플라빅스),
+    # TS_44(리피토·크레스토·아보다트). 빼려면 --extra ''
+    parser.add_argument('--extra', default='TS_21,TS_50,TS_44', help='꼭 넣을 묶음 (쉼표로). 예산에 포함된다')
     parser.add_argument('--with-val', action='store_true',
                         help='검증 묶음(VS)도 학습에 쓴다. 기본은 빼 둔다 (처음 보는 약 평가용으로 남김)')
     args = parser.parse_args()
