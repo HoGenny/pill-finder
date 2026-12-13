@@ -120,6 +120,7 @@ ml/data/my_photos/
 - **흔함 점수:** 같은 성분 조합으로 지금 팔리는 제품 수의 제곱근. 품목 단위 처방 통계가 공개돼 있지 않아 대신 쓰는 값으로, 많이 쓰는 성분(아세트아미노펜·암로디핀·아토르바스타틴 등)일수록 복제약이 많다는 점을 이용합니다. 같은 성분의 오리지널(타이레놀)과 복제약은 구별하지 못합니다.
 - **기본 계획 (예산 400GB, 검증 묶음 제외):** 16개 묶음을 더 받아 189종 → 904종, 흔함 점수 5.5% → 28.0%. 효율만 따지면 982종(30.9%)까지 되지만, 집에 흔한 상표약이 든 작은 묶음 TS_21·TS_50·TS_44(부루펜·우루사·인사돌·플라빅스·리피토·크레스토 등)를 기본으로 넣었습니다 (`--extra`, 빼려면 `--extra ''`).
 - **아직 빠진 상표약:** 타이레놀(TS_3)·게보린(TS_1)·노바스크(TS_10, TS_12) 등은 앞쪽 큰 묶음(약 90GB)에 몰려 있어, 넣으려면 묶음 하나에 1,000종 계획의 4분의 1쯤 되는 용량이 듭니다.
+- **자동으로 받기:** AI Hub API 키를 `ml/.env`에 `AIHUB_API_KEY=`로 넣고 `scripts/fetch_aihub.py`를 실행합니다. aihubshell과 같은 API를 직접 부르는데, macOS 기본 bash에서 aihubshell은 한글 파일 이름 조각을 못 합쳐 빈 zip을 만들고 조각을 지워 버리기 때문입니다. 받는 tar를 바로 풀고 조각을 이어 붙이며 지워서 디스크는 묶음 크기의 약 1배만 씁니다. 차수마다 디스크 여유를 확인하고, 잘린 사진 수가 라벨 수와 맞을 때만 zip을 지웁니다. 진행 상황은 `ml/data/fetch_state.json`에 남습니다.
 - **디스크:** 묶음을 100GB씩 받아 `train.prepare`로 자른 뒤 원본 zip을 지웁니다. 잘라 둔 사진은 200종에 0.8GB라 1,000종이어도 5GB 안팎입니다.
 
 ## 스크립트
@@ -137,3 +138,4 @@ ml/data/my_photos/
 | `python3 -I ml/scripts/test_fetch_pharmacy.py` | 약국 응답 변환 테스트 (네트워크 불필요) |
 | `python3 ml/scripts/aihub_inventory.py` | 받아 둔 AI Hub 라벨 zip을 훑어 사진 묶음별 약 종류·사진 수를 셈 (약 10초). 결과는 `ml/data/aihub_inventory.json` |
 | `python3 ml/scripts/pick_bundles.py` | 다음에 받을 사진 묶음을 흔한 약이 GB당 많은 순으로 고르고, 100GB씩 받을 AI Hub filekey와 `train.prepare` 명령을 보여 줌. 결과는 `ml/data/next_bundles.json` |
+| `ml/.venv/bin/python ml/scripts/fetch_aihub.py` | `pick_bundles.py`가 고른 묶음을 AI Hub API로 100GB씩 받고 → `train.prepare`로 자르고 → 원본 zip을 지움. 멈춰도 다시 실행하면 이어서 함 (`--dry-run`으로 미리 보기, `--keep-zips`로 zip 남기기) |
