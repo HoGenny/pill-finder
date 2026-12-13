@@ -1,10 +1,15 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { useEffect } from 'react';
 
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { startNotifications } from '@/lib/notifications';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  useEffect(() => {
+    startNotifications();
+  }, []);
   const dark = colorScheme === 'dark';
   const base = dark ? DarkTheme : DefaultTheme;
   const colors = Colors[dark ? 'dark' : 'light'];
@@ -28,6 +33,7 @@ export default function RootLayout() {
         <Stack.Screen name="pill/[id]" options={{ title: '약 정보' }} />
         <Stack.Screen name="settings" options={{ title: '설정' }} />
         <Stack.Screen name="bag" options={{ title: '약봉투 등록' }} />
+        <Stack.Screen name="reminder/[groupId]" options={{ title: '복약 알림' }} />
       </Stack>
     </ThemeProvider>
   );

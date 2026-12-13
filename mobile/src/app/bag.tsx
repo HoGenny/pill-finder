@@ -111,11 +111,13 @@ export default function BagScreen() {
   const checked = rows.filter((r) => r.checked);
 
   const register = async () => {
-    await addGroup(
+    const group = await addGroup(
       checked.map(({ checked: _, ...med }) => med),
       foundCount > 0 ? 'bag' : 'manual',
     );
+    // 내 약통으로 돌아간 뒤, 바로 복약 알림을 만들 수 있게 알림 화면을 연다.
     router.dismissTo('/cabinet');
+    router.push({ pathname: '/reminder/[groupId]', params: { groupId: group.id } });
   };
 
   const confirmRetake = () =>

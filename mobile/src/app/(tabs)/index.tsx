@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'rea
 import { Icon, type IconName } from '@/components/icon';
 import { Notice } from '@/components/notice';
 import { TabScreen } from '@/components/tab-screen';
+import { TodayCard } from '@/components/today-card';
 import { ThemedText } from '@/components/themed-text';
 import { usingSampleData } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
@@ -139,19 +140,7 @@ export default function HomeScreen() {
         />
       </View>
 
-      <View style={[styles.card, styles.today, { backgroundColor: theme.backgroundElement }]}>
-        <View style={styles.todayHeader}>
-          <ThemedText style={styles.cardTitle}>오늘 복약</ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.todayMeta}>
-            등록된 약 없음
-          </ThemedText>
-        </View>
-        <View style={[styles.todayEmpty, { backgroundColor: theme.background }]}>
-          <ThemedText themeColor="textSecondary" style={styles.caption}>
-            약봉투를 등록하면 아침·점심·저녁 복용 시간을 여기서 챙겨 드려요.
-          </ThemedText>
-        </View>
-      </View>
+      <TodayCard />
 
       <Card label="지금 문 연 가장 가까운 약국" onPress={() => router.navigate('/pharmacy')} style={styles.pharmacy}>
         <View style={[styles.pharmacyIcon, { backgroundColor: theme.accentSoft }]}>
@@ -284,27 +273,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 18,
     fontWeight: 500,
-  },
-  today: {
-    padding: 16,
-    gap: 12,
-  },
-  todayHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  todayMeta: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: 500,
-  },
-  todayEmpty: {
-    minHeight: 56,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
-    justifyContent: 'center',
   },
   pharmacy: {
     minHeight: 72,

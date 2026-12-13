@@ -10,16 +10,24 @@ import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { describeDosage } from '@/lib/bag-parser';
 import { groupTitle, removeGroup, shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
+import { rescheduleAll } from '@/lib/notifications';
+import { periodText, removeReminder, useReminders } from '@/lib/reminders';
+
+async function remove(group: MedGroup) {
+  await removeGroup(group.id);
+  await removeReminder(group.id);
+  await rescheduleAll();
+}
 
 function confirmRemove(group: MedGroup) {
   const title = groupTitle(group);
   if (Platform.OS === 'web') {
-    if (window.confirm(`${title}을(를) 내 약통에서 지울까요?`)) removeGroup(group.id);
+    if (window.confirm(`${title}을(를) 내 약통에서 지울까요?`)) remove(group);
     return;
   }
   Alert.alert('내 약통에서 지울까요?', `${title}의 약 ${group.meds.length}개가 지워져요.`, [
     { text: '취소', style: 'cancel' },
-    { text: '지우기', style: 'destructive', onPress: () => removeGroup(group.id) },
+    { text: '지우기', style: 'destructive', onPress: () => remove(group) },
   ]);
 }
 
@@ -71,8 +79,41 @@ function Group({ group }: { group: MedGroup }) {
             </Pressable>
           );
         })}
+        <ReminderRow group={group} />
       </View>
     </View>
+  );
+}
+
+/** 묶음 아래 복약 알림 줄: 알림이 있으면 시간, 없으면 만들기 */
+function ReminderRow({ group }: { group: MedGroup }) {
+  const theme = useTheme();
+  const { reminders } = useReminders();
+  const reminder = reminders.find((r) => r.groupId === group.id);
+  const times = reminder?.slots.filter((s) => s.on).map((s) => s.time);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={reminder ? `복약 알림 ${times?.join(', ')} 바꾸기` : '복약 알림 만들기'}
+      onPress={() => router.push({ pathname: '/reminder/[groupId]', params: { groupId: group.id } })}
+      style={({ pressed }) => [
+        styles.row,
+        styles.reminderRow,
+        { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border, opacity: pressed ? 0.6 : 1 },
+      ]}>
+      <View style={[styles.reminderIcon, { backgroundColor: theme.accentSoft }]}>
+        <Icon name="clock" size={20} color={theme.accent} />
+      </View>
+      <View style={styles.rowText}>
+        <ThemedText style={[styles.name, !reminder && { color: theme.accent }]}>
+          {reminder ? `복약 알림 ${times?.join(' · ')}` : '복약 알림 만들기'}
+        </ThemedText>
+        <ThemedText themeColor="textSecondary" style={styles.caption}>
+          {reminder ? `${reminder.basis} · ${periodText(reminder)}` : '먹을 시간마다 알려 드려요'}
+        </ThemedText>
+      </View>
+      <Icon name="chevron" size={18} color={theme.textSecondary} strokeWidth={2} />
+    </Pressable>
   );
 }
 
@@ -179,6 +220,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  reminderRow: {
+    minHeight: 64,
+  },
+  reminderIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   thumb: {
     width: 44,

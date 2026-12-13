@@ -1,7 +1,8 @@
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 // 홈 화면 시안에 쓰인 선 아이콘. 모두 24×24 격자 기준이다.
-export type IconName = 'home' | 'cabinet' | 'camera' | 'pin' | 'bell' | 'person' | 'receipt' | 'shield' | 'chevron';
+export type IconName =
+  'home' | 'cabinet' | 'camera' | 'pin' | 'bell' | 'person' | 'receipt' | 'shield' | 'chevron' | 'check' | 'clock';
 
 type Props = {
   name: IconName;
@@ -64,6 +65,13 @@ export function Icon({ name, size = 22, color, strokeWidth = 1.8 }: Props) {
         </>
       )}
       {name === 'chevron' && <Path {...stroke} d="M9 5l7 7-7 7" />}
+      {name === 'check' && <Path {...stroke} d="M5 12.5l4.5 4.5L19 7.5" />}
+      {name === 'clock' && (
+        <>
+          <Circle {...stroke} cx={12} cy={12} r={8.5} />
+          <Path {...stroke} d="M12 7.5V12l3 2" />
+        </>
+      )}
     </Svg>
   );
 }
