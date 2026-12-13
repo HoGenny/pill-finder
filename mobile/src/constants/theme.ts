@@ -2,7 +2,7 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
-// 홈 화면 시안(알약 찾기 홈 화면 시안 · 홈)의 색. 라이트가 기준이고 다크는 같은 역할로 맞췄다.
+// 홈 화면 시안의 색. 라이트가 기준이고 다크는 같은 역할로 맞췄다.
 export const Colors = {
   light: {
     text: '#191F28',
