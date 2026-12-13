@@ -4,7 +4,7 @@ import { createStore, newId } from '@/lib/store';
 export type HistoryItem = {
   id: string;
   at: string;
-  kind: 'registered' | 'reminder' | 'taken' | 'notified';
+  kind: 'registered' | 'reminder' | 'taken' | 'notified' | 'recall';
   text: string;
 };
 

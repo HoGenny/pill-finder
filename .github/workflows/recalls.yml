@@ -1,0 +1,47 @@
+# 매일 식약처 의약품 회수·판매중지 목록을 받아 data 브랜치의 recalls.json으로 올린다.
+# 앱은 https://raw.githubusercontent.com/HoGenny/pill-finder/data/recalls.json 을 받아 내 약통과 맞춰 본다.
+# 필요한 설정: Settings > Secrets and variables > Actions > DATA_GO_KR_SERVICE_KEY (공공데이터포털 인증키)
+name: 회수·판매중지 목록
+
+on:
+  schedule:
+    - cron: '0 21 * * *' # 매일 06:00 (한국 시간)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: recalls
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ml/scripts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 식약처 API에서 받기
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: python3 ml/scripts/fetch_recalls.py --out out/recalls.json
+
+      - name: data 브랜치에 올리기
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd out
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add recalls.json
+          git commit -q -m "data: 회수·판매중지 목록 $(date -u +%Y-%m-%d)"
+          # 기록 없이 최신 파일 하나만 둔다.
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data

@@ -11,6 +11,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { describeDosage } from '@/lib/bag-parser';
 import { groupTitle, removeGroup, shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
 import { rescheduleAll } from '@/lib/notifications';
+import { recallsFor, useRecalls } from '@/lib/recalls';
 import { periodText, removeReminder, useReminders } from '@/lib/reminders';
 
 async function remove(group: MedGroup) {
@@ -33,6 +34,7 @@ function confirmRemove(group: MedGroup) {
 
 function Group({ group }: { group: MedGroup }) {
   const theme = useTheme();
+  const { recalls } = useRecalls();
   return (
     <View style={styles.group}>
       <View style={styles.groupHeader}>
@@ -52,6 +54,7 @@ function Group({ group }: { group: MedGroup }) {
       <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
         {group.meds.map((med, i) => {
           const pill = med.pillId ? findPill(med.pillId) : undefined;
+          const recalled = recallsFor(med.pillId, med.name, recalls).length > 0;
           return (
             <Pressable
               key={med.id}
@@ -70,7 +73,14 @@ function Group({ group }: { group: MedGroup }) {
                 style={[styles.thumb, { backgroundColor: theme.background }]}
               />
               <View style={styles.rowText}>
-                <ThemedText style={styles.name}>{shortName(med.name)}</ThemedText>
+                <View style={styles.nameLine}>
+                  <ThemedText style={styles.name}>{shortName(med.name)}</ThemedText>
+                  {recalled && (
+                    <View style={[styles.recallTag, { backgroundColor: theme.dangerSoft }]}>
+                      <ThemedText style={[styles.recallTagText, { color: theme.danger }]}>회수</ThemedText>
+                    </View>
+                  )}
+                </View>
                 <ThemedText themeColor="textSecondary" style={styles.caption}>
                   {describeDosage(med, false)}
                 </ThemedText>
@@ -167,6 +177,21 @@ export default function CabinetScreen() {
 }
 
 const styles = StyleSheet.create({
+  nameLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  recallTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+  },
+  recallTagText: {
+    fontSize: 11.5,
+    lineHeight: 17,
+    fontWeight: 700,
+  },
   addButton: {
     width: 44,
     height: 44,

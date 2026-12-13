@@ -49,7 +49,8 @@
         {
           "locationWhenInUsePermission": "가까운 약국을 찾고 거리를 알려 드리기 위해 현재 위치를 사용합니다."
         }
-      ]
+      ],
+      "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true,

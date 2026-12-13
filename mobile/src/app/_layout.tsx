@@ -1,17 +1,33 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useCabinet } from '@/lib/cabinet';
 import { checkLocation } from '@/lib/location';
 import { startNotifications } from '@/lib/notifications';
+import { registerRecallTask } from '@/lib/recall-task';
+import { checkRecalls, notifyNew } from '@/lib/recalls';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   useEffect(() => {
     startNotifications();
     checkLocation();
+    checkRecalls();
+    registerRecallTask();
+    // 앱으로 돌아올 때마다 회수 목록 확인 (12시간에 한 번만 실제로 받는다)
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') checkRecalls();
+    });
+    return () => sub.remove();
   }, []);
+  // 약을 새로 등록하면 이미 받아 둔 회수 목록과 바로 맞춰 본다.
+  const groups = useCabinet();
+  useEffect(() => {
+    notifyNew();
+  }, [groups]);
   const dark = colorScheme === 'dark';
   const base = dark ? DarkTheme : DefaultTheme;
   const colors = Colors[dark ? 'dark' : 'light'];

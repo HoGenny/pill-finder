@@ -10,11 +10,13 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { hasIngredientInfo, ingredientsOf } from '@/lib/interactions';
+import { lotsText, RECALL_SOURCE, recallsFor, useRecalls } from '@/lib/recalls';
 
 export default function PillDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const pill = findPill(id);
+  const { recalls } = useRecalls();
 
   if (!pill) {
     return (
@@ -48,6 +50,20 @@ export default function PillDetailScreen() {
         />
 
         <ThemedText type="subtitle">{pill.name}</ThemedText>
+
+        {pill &&
+          recallsFor(pill.id, pill.name, recalls).map((recall) => (
+            <View key={recall.id} style={[styles.recall, { backgroundColor: theme.dangerSoft }]}>
+              <ThemedText style={[styles.recallTitle, { color: theme.danger }]}>
+                회수·판매중지 대상이에요{recall.orderedAt ? ` (${recall.orderedAt})` : ''}
+              </ThemedText>
+              {recall.reason ? <ThemedText style={styles.recallText}>사유: {recall.reason}</ThemedText> : null}
+              <ThemedText style={[styles.recallText, { fontWeight: 700 }]}>{lotsText(recall)}</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.recallText}>
+                가진 약의 제조번호가 대상이면 먹지 말고 약국에 문의하세요. {RECALL_SOURCE}
+              </ThemedText>
+            </View>
+          ))}
 
         {pill.sample && <Notice>실제 약이 아닌 예시 데이터예요.</Notice>}
 
@@ -92,6 +108,19 @@ export default function PillDetailScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+  },
+  recall: {
+    borderRadius: 20,
+    padding: 16,
+    gap: 4,
+  },
+  recallTitle: {
+    fontSize: 15,
+    fontWeight: 700,
+  },
+  recallText: {
+    fontSize: 13,
+    lineHeight: 19,
   },
   checkButton: {
     height: 56,

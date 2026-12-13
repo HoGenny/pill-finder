@@ -1,11 +1,14 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
 
 import { Icon, type IconName } from '@/components/icon';
 import { TabScreen } from '@/components/tab-screen';
 import { ThemedText } from '@/components/themed-text';
 import { TodayCard } from '@/components/today-card';
 import { useTheme } from '@/hooks/use-theme';
+import { useCabinet } from '@/lib/cabinet';
 import { useHistory, type HistoryItem } from '@/lib/history';
+import { lotsText, RECALL_SOURCE, recallMatches, useRecalls } from '@/lib/recalls';
 import { dayKey } from '@/lib/store';
 
 const ICONS: Record<HistoryItem['kind'], IconName> = {
@@ -13,6 +16,7 @@ const ICONS: Record<HistoryItem['kind'], IconName> = {
   reminder: 'clock',
   taken: 'check',
   notified: 'bell',
+  recall: 'shield',
 };
 
 /** "오늘 08:00", "어제 21:10", "12월 11일 08:00" */
@@ -27,6 +31,74 @@ function when(iso: string): string {
   return `${date.getMonth() + 1}월 ${date.getDate()}일 ${time}`;
 }
 
+function RecallCard() {
+  const theme = useTheme();
+  const groups = useCabinet();
+  const state = useRecalls();
+  const matches = recallMatches(groups, state.recalls);
+  const checked = state.checkedAt ? `${when(state.checkedAt)} 확인` : null;
+
+  if (matches.length === 0) {
+    const ready = !!state.checkedAt;
+    return (
+      <View style={[styles.card, styles.recall, { backgroundColor: theme.backgroundElement }]}>
+        <View style={[styles.icon, { backgroundColor: ready ? theme.safeSoft : theme.accentSoft }]}>
+          <Icon name="shield" color={ready ? theme.safe : theme.accent} />
+        </View>
+        <View style={styles.text}>
+          <ThemedText themeColor="textSecondary" style={styles.caption}>
+            회수·판매중지
+          </ThemedText>
+          <ThemedText style={styles.title}>
+            {ready ? '내 약통에 해당하는 약이 없어요' : '회수 정보를 아직 받지 못했어요'}
+          </ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.small}>
+            {ready ? `${RECALL_SOURCE} · 매일 확인 · ${checked}` : '인터넷에 연결되면 확인해 드릴게요'}
+          </ThemedText>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View
+      style={[styles.card, styles.recallList, { backgroundColor: theme.backgroundElement, borderColor: theme.danger }]}>
+      <View style={styles.recallHead}>
+        <View style={[styles.icon, { backgroundColor: theme.dangerSoft }]}>
+          <Icon name="shield" color={theme.danger} />
+        </View>
+        <View style={styles.text}>
+          <ThemedText style={[styles.caption, { color: theme.danger }]}>회수·판매중지</ThemedText>
+          <ThemedText style={styles.title}>
+            내 약통의 약 {new Set(matches.map((m) => m.medName)).size}개가 회수 대상이에요
+          </ThemedText>
+        </View>
+      </View>
+      {matches.map(({ recall, medName, pillId, key }) => (
+        <Pressable
+          key={key}
+          accessibilityRole={pillId ? 'button' : undefined}
+          disabled={!pillId}
+          onPress={() => pillId && router.push({ pathname: '/pill/[id]', params: { id: pillId } })}
+          style={({ pressed }) => [
+            styles.recallItem,
+            { backgroundColor: theme.background, opacity: pressed ? 0.7 : 1 },
+          ]}>
+          <ThemedText style={styles.title}>{medName}</ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.small}>
+            {[recall.orderedAt && `${recall.orderedAt} 회수 명령`, recall.company].filter(Boolean).join(' · ')}
+          </ThemedText>
+          {recall.reason ? <ThemedText style={styles.small}>사유: {recall.reason}</ThemedText> : null}
+          <ThemedText style={[styles.small, { fontWeight: 700 }]}>{lotsText(recall)}</ThemedText>
+        </Pressable>
+      ))}
+      <ThemedText themeColor="textSecondary" style={styles.small}>
+        가진 약 포장의 제조번호가 대상이면 먹지 말고, 약국이나 처방받은 곳에 문의하세요. {RECALL_SOURCE} · {checked}
+      </ThemedText>
+    </View>
+  );
+}
+
 export default function AlertsScreen() {
   const theme = useTheme();
   const history = useHistory();
@@ -34,20 +106,7 @@ export default function AlertsScreen() {
     <TabScreen title="알림">
       <TodayCard withAction />
 
-      <View style={[styles.card, styles.recall, { backgroundColor: theme.backgroundElement }]}>
-        <View style={[styles.icon, { backgroundColor: theme.accentSoft }]}>
-          <Icon name="shield" color={theme.accent} />
-        </View>
-        <View style={styles.text}>
-          <ThemedText themeColor="textSecondary" style={styles.caption}>
-            회수·판매중지
-          </ThemedText>
-          <ThemedText style={styles.title}>곧 알려 드릴게요</ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.small}>
-            내 약통의 약이 회수·판매중지되면 바로 알려 드리는 기능을 준비하고 있어요
-          </ThemedText>
-        </View>
-      </View>
+      <RecallCard />
 
       <ThemedText style={styles.section}>지난 알림</ThemedText>
       <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
@@ -83,6 +142,21 @@ const styles = StyleSheet.create({
   card: {
     paddingHorizontal: 16,
     borderRadius: 24,
+  },
+  recallList: {
+    paddingVertical: 16,
+    gap: 10,
+    borderWidth: 1.5,
+  },
+  recallHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  recallItem: {
+    padding: 12,
+    borderRadius: 16,
+    gap: 2,
   },
   recall: {
     paddingVertical: 16,
