@@ -3,12 +3,14 @@ import { useEffect } from 'react';
 
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { checkLocation } from '@/lib/location';
 import { startNotifications } from '@/lib/notifications';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   useEffect(() => {
     startNotifications();
+    checkLocation();
   }, []);
   const dark = colorScheme === 'dark';
   const base = dark ? DarkTheme : DefaultTheme;

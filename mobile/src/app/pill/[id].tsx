@@ -1,6 +1,7 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { Icon } from '@/components/icon';
 import { Notice } from '@/components/notice';
 import { PillImage } from '@/components/pill-image';
 import { ThemedText } from '@/components/themed-text';
@@ -8,7 +9,7 @@ import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
-import { ingredientsOf } from '@/lib/interactions';
+import { hasIngredientInfo, ingredientsOf } from '@/lib/interactions';
 
 export default function PillDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -65,6 +66,20 @@ export default function PillDetailScreen() {
             ))}
         </ThemedView>
 
+        {hasIngredientInfo(pill.id) && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push({ pathname: '/interaction', params: { pillId: pill.id } })}
+            style={({ pressed }) => [
+              styles.checkButton,
+              { backgroundColor: theme.accentSoft, opacity: pressed ? 0.7 : 1 },
+            ]}>
+            <Icon name="shield" color={theme.accent} />
+            <ThemedText style={[styles.checkLabel, { color: theme.accent }]}>내 약통 약과 같이 먹어도 될까?</ThemedText>
+            <Icon name="chevron" size={18} color={theme.accent} strokeWidth={2} />
+          </Pressable>
+        )}
+
         <ThemedText type="small" themeColor="textSecondary">
           출처: 식품의약품안전처 의약품 낱알식별 정보 · 품목기준코드 {pill.id}
         </ThemedText>
@@ -77,6 +92,19 @@ export default function PillDetailScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+  },
+  checkButton: {
+    height: 56,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  checkLabel: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: 700,
   },
   missing: {
     alignItems: 'center',

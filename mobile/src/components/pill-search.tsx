@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -14,10 +14,12 @@ type Props = {
   placeholder: string;
   onPick: (pill: Pill) => void;
   autoFocus?: boolean;
+  /** 검색어가 없을 때 결과 자리에 보여 줄 내용 */
+  empty?: ReactNode;
 };
 
 /** 약 이름 검색창과 결과 목록. 고르면 검색어를 비운다. */
-export function PillSearch({ placeholder, onPick, autoFocus }: Props) {
+export function PillSearch({ placeholder, onPick, autoFocus, empty }: Props) {
   const theme = useTheme();
   const [query, setQuery] = useState('');
 
@@ -58,6 +60,7 @@ export function PillSearch({ placeholder, onPick, autoFocus }: Props) {
           </ThemedText>
         </Pressable>
       ))}
+      {query.trim().length < 2 && empty}
       {query.trim().length >= 2 && results.length === 0 && (
         <ThemedText themeColor="textSecondary" style={styles.hint}>
           찾는 약이 없어요. 낱알 정보가 있는 알약·캡슐만 검색할 수 있어요.

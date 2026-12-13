@@ -1,0 +1,151 @@
+import raw from '@/data/pharmacies.json';
+
+/** [이름, 주소, 전화, 위도×1e5, 경도×1e5, 영업시간 8칸(월~일, 공휴일) "HHMMHHMM" 쉼표 구분] */
+type Row = [string, string, string, number, number, string];
+
+const data = raw as unknown as { source: string; holidays: string[]; pharmacies: Row[] };
+
+export const PHARMACY_SOURCE = data.source;
+export const hasPharmacyData = data.pharmacies.length > 0;
+
+/** 영업 시작·끝(자정부터 분). 끝은 자정을 넘기면 1440보다 크다. */
+type Span = { start: number; end: number };
+
+export type Pharmacy = {
+  id: number;
+  name: string;
+  address: string;
+  tel: string;
+  lat: number;
+  lon: number;
+  /** 0~6 월~일, 7 공휴일. 쉬는 날은 null */
+  hours: (Span | null)[];
+};
+
+export type Status = {
+  open: boolean;
+  /** 영업 중이면 닫는 시각, 아니면 오늘 여는 시각 ("09:00"). 둘 다 없으면 null */
+  time: string | null;
+  /** 오늘 22시가 넘어서까지 연다 */
+  late: boolean;
+  /** 오늘 쉬는 날 */
+  rest: boolean;
+};
+
+export type Nearby = { pharmacy: Pharmacy; meters: number; status: Status };
+export type Filter = 'open' | 'late' | 'holiday' | 'all';
+
+const holidays = new Set(data.holidays);
+
+function minutes(hhmm: string): number {
+  return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(2, 4));
+}
+
+function parseHours(text: string): (Span | null)[] {
+  return text.split(',').map((day) => {
+    if (day.length !== 8) return null;
+    const start = minutes(day.slice(0, 4));
+    let end = minutes(day.slice(4));
+    if (end <= start) end += 24 * 60; // "2000" ~ "0100" 처럼 적은 경우
+    return { start, end };
+  });
+}
+
+let cache: Pharmacy[] | null = null;
+
+function all(): Pharmacy[] {
+  cache ??= data.pharmacies.map(([name, address, tel, lat, lon, hours], id) => ({
+    id,
+    name,
+    address,
+    tel,
+    lat: lat / 1e5,
+    lon: lon / 1e5,
+    hours: parseHours(hours),
+  }));
+  return cache;
+}
+
+function dayKey(date: Date): string {
+  const m = `${date.getMonth() + 1}`.padStart(2, '0');
+  const d = `${date.getDate()}`.padStart(2, '0');
+  return `${date.getFullYear()}-${m}-${d}`;
+}
+
+/** 그날 쓸 영업시간 칸: 공휴일이면 7, 아니면 월(0)~일(6) */
+function slotOf(date: Date): number {
+  if (holidays.has(dayKey(date))) return 7;
+  return (date.getDay() + 6) % 7;
+}
+
+function clock(total: number): string {
+  const m = ((total % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+export function statusAt(pharmacy: Pharmacy, now: Date): Status {
+  const t = now.getHours() * 60 + now.getMinutes();
+  const today = pharmacy.hours[slotOf(now)];
+  const yesterday = pharmacy.hours[slotOf(new Date(now.getTime() - 86_400_000))];
+  const late = !!today && today.end > 22 * 60;
+
+  if (yesterday && yesterday.end > 1440 && t < yesterday.end - 1440) {
+    return { open: true, time: clock(yesterday.end), late: true, rest: false };
+  }
+  if (!today) return { open: false, time: null, late, rest: true };
+  if (t >= today.start && t < today.end) return { open: true, time: clock(today.end), late, rest: false };
+  if (t < today.start) return { open: false, time: clock(today.start), late, rest: false };
+  return { open: false, time: null, late, rest: false };
+}
+
+/** 일요일이나 공휴일에도 연다 */
+function opensOnHolidays(pharmacy: Pharmacy): boolean {
+  return !!pharmacy.hours[6] || !!pharmacy.hours[7];
+}
+
+/** 두 좌표 사이 거리(m) */
+export function distance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 6_371_000 * 2 * Math.asin(Math.sqrt(a));
+}
+
+export function formatDistance(meters: number): string {
+  if (meters < 1000) return `${Math.max(10, Math.round(meters / 10) * 10)}m`;
+  return `${(meters / 1000).toFixed(meters < 10_000 ? 1 : 0)}km`;
+}
+
+/** 가까운 순으로 조건에 맞는 약국을 limit곳까지. radius(m) 밖은 뺀다. */
+export function nearby(
+  lat: number,
+  lon: number,
+  now: Date,
+  { filter = 'all', limit = 30, radius = 5000 }: { filter?: Filter; limit?: number; radius?: number } = {},
+): Nearby[] {
+  // 위경도 차이로 먼저 거른 뒤 정확한 거리를 잰다 (위도 1도 ≈ 111km).
+  const dLat = radius / 111_000;
+  const dLon = radius / (111_000 * Math.cos((lat * Math.PI) / 180));
+  const found: Nearby[] = [];
+  for (const pharmacy of all()) {
+    if (Math.abs(pharmacy.lat - lat) > dLat || Math.abs(pharmacy.lon - lon) > dLon) continue;
+    const meters = distance(lat, lon, pharmacy.lat, pharmacy.lon);
+    if (meters > radius) continue;
+    const status = statusAt(pharmacy, now);
+    if (filter === 'open' && !status.open) continue;
+    if (filter === 'late' && !status.late) continue;
+    if (filter === 'holiday' && !opensOnHolidays(pharmacy)) continue;
+    found.push({ pharmacy, meters, status });
+  }
+  return found.sort((a, b) => a.meters - b.meters).slice(0, limit);
+}
+
+/** "350m · 22:00까지" / "1.1km · 09:00에 열어요" / "1.1km · 오늘 쉬어요" */
+export function describe({ meters, status }: Nearby): string {
+  let when = '오늘 영업 끝';
+  if (status.open) when = `${status.time}까지`;
+  else if (status.rest) when = '오늘 쉬어요';
+  else if (status.time) when = `${status.time}에 열어요`;
+  return `${formatDistance(meters)} · ${when}`;
+}

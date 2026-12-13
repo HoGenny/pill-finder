@@ -3,24 +3,31 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { Icon } from '@/components/icon';
 import { PillImage } from '@/components/pill-image';
 import { PillSearch } from '@/components/pill-search';
 import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth } from '@/constants/theme';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
-import { shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
+import { groupTitle, shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
 import { checkMeds, DUR_SOURCE, josa, type CheckedMed, type Finding } from '@/lib/interactions';
 
-/** 내 약통의 약을 한 번씩만 (같은 약이 여러 묶음에 있어도 하나로) */
-function cabinetMeds(groups: MedGroup[]): CheckedMed[] {
+type CabinetMed = CheckedMed & { from: string };
+
+const medKey = (med: CheckedMed) => med.pillId ?? med.name;
+
+/** 내 약통의 약을 한 번씩만 (같은 약이 여러 묶음에 있어도 하나로, 최근 묶음 기준) */
+function cabinetMeds(groups: MedGroup[]): CabinetMed[] {
   const seen = new Set<string>();
-  const meds: CheckedMed[] = [];
-  for (const med of groups.flatMap((g) => g.meds)) {
-    const key = med.pillId ?? med.name;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    meds.push({ pillId: med.pillId, name: med.name });
+  const meds: CabinetMed[] = [];
+  for (const group of groups) {
+    for (const med of group.meds) {
+      const key = medKey(med);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      meds.push({ pillId: med.pillId, name: med.name, from: groupTitle(group) });
+    }
   }
   return meds;
 }
@@ -28,11 +35,12 @@ function cabinetMeds(groups: MedGroup[]): CheckedMed[] {
 export default function InteractionScreen() {
   const { pillId } = useLocalSearchParams<{ pillId?: string }>();
   const groups = useCabinet();
-  const start = cabinetMeds(groups);
+  const mine = cabinetMeds(groups);
+  const start: CheckedMed[] = mine.map(({ pillId, name }) => ({ pillId, name }));
   const extra = pillId ? findPill(pillId) : undefined;
   if (extra && !start.some((m) => m.pillId === extra.id)) start.unshift({ pillId: extra.id, name: extra.name });
   // key: 내 약통을 다 읽어 온 뒤에 목록을 채운다.
-  return <Checker key={`${groups.length}:${pillId ?? ''}`} initial={start} />;
+  return <Checker key={`${groups.length}:${pillId ?? ''}`} initial={start} mine={mine} />;
 }
 
 function Cross({ color }: { color: string }) {
@@ -52,7 +60,7 @@ function Warning({ color }: { color: string }) {
   );
 }
 
-function Checker({ initial }: { initial: CheckedMed[] }) {
+function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] }) {
   const theme = useTheme();
   const [meds, setMeds] = useState(initial);
   const [adding, setAdding] = useState(false);
@@ -61,6 +69,15 @@ function Checker({ initial }: { initial: CheckedMed[] }) {
   const enough = meds.length >= 2;
 
   const remove = (med: CheckedMed) => setMeds((list) => list.filter((m) => m !== med));
+  const included = new Set(meds.map(medKey));
+  const missing = mine.filter((m) => !included.has(medKey(m)));
+  const toggle = (med: CabinetMed) =>
+    setMeds((list) =>
+      list.some((m) => medKey(m) === medKey(med))
+        ? list.filter((m) => medKey(m) !== medKey(med))
+        : [...list, { pillId: med.pillId, name: med.name }],
+    );
+  const addAll = () => setMeds((list) => [...list, ...missing.map(({ pillId, name }) => ({ pillId, name }))]);
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
@@ -95,6 +112,17 @@ function Checker({ initial }: { initial: CheckedMed[] }) {
               <ThemedText style={[styles.chipText, styles.addText, { color: theme.accent }]}>+ 약 추가</ThemedText>
             </Pressable>
           </View>
+          {missing.length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={addAll}
+              hitSlop={8}
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+              <ThemedText style={[styles.small, { color: theme.accent, fontWeight: 700 }]}>
+                내 약통의 약 {missing.length}개 더 넣기
+              </ThemedText>
+            </Pressable>
+          )}
         </View>
 
         {!enough ? (
@@ -148,8 +176,9 @@ function Checker({ initial }: { initial: CheckedMed[] }) {
           </View>
           <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
             <PillSearch
-              autoFocus
+              autoFocus={mine.length === 0}
               placeholder="함께 먹는 약 이름을 검색하세요"
+              empty={<CabinetPicker mine={mine} included={included} onToggle={toggle} />}
               onPick={(pill) => {
                 setMeds((list) =>
                   list.some((m) => m.pillId === pill.id) ? list : [...list, { pillId: pill.id, name: pill.name }],
@@ -164,6 +193,84 @@ function Checker({ initial }: { initial: CheckedMed[] }) {
   );
 }
 
+function Check({ on, color }: { on: boolean; color: string }) {
+  return (
+    <View style={[styles.check, on ? { backgroundColor: color, borderColor: color } : { borderColor: color }]}>
+      {on && (
+        <Svg
+          width={14}
+          height={14}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth={3}
+          strokeLinecap="round">
+          <Path d="M5 12.5l4.5 4.5L19 7.5" strokeLinejoin="round" />
+        </Svg>
+      )}
+    </View>
+  );
+}
+
+/** 약 추가 시트의 내 약통 목록. 눌러서 넣고 뺀다. */
+function CabinetPicker({
+  mine,
+  included,
+  onToggle,
+}: {
+  mine: CabinetMed[];
+  included: Set<string>;
+  onToggle: (med: CabinetMed) => void;
+}) {
+  const theme = useTheme();
+  if (mine.length === 0) {
+    return (
+      <ThemedText themeColor="textSecondary" style={[styles.small, styles.pickerEmpty]}>
+        내 약통에 약을 넣어 두면 여기서 바로 고를 수 있어요.
+      </ThemedText>
+    );
+  }
+  return (
+    <View style={styles.picker}>
+      <ThemedText style={styles.pickerTitle}>내 약통</ThemedText>
+      <View style={[styles.pickerList, { backgroundColor: theme.backgroundElement }]}>
+        {mine.map((med, i) => {
+          const on = included.has(medKey(med));
+          const pill = med.pillId ? findPill(med.pillId) : undefined;
+          return (
+            <Pressable
+              key={medKey(med)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+              onPress={() => onToggle(med)}
+              style={({ pressed }) => [
+                styles.pickerRow,
+                i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border },
+                { opacity: pressed ? 0.6 : 1 },
+              ]}>
+              <PillImage
+                uri={pill?.imageUrl}
+                fit="cover"
+                placeholderSize={14}
+                style={[styles.thumb, { backgroundColor: theme.background }]}
+              />
+              <View style={styles.pickerText}>
+                <ThemedText numberOfLines={1} style={styles.pickerName}>
+                  {shortName(med.name)}
+                </ThemedText>
+                <ThemedText numberOfLines={1} themeColor="textSecondary" style={styles.small}>
+                  {med.from}
+                </ThemedText>
+              </View>
+              <Check on={on} color={theme.accent} />
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 function Summary({ count, taboo }: { count: number; taboo: number }) {
   const theme = useTheme();
   const tone =
@@ -174,7 +281,7 @@ function Summary({ count, taboo }: { count: number; taboo: number }) {
         : { color: theme.safe, background: theme.safeSoft, text: '확인된 주의 조합이 없어요' };
   return (
     <View style={[styles.summary, { backgroundColor: tone.background }]}>
-      <Warning color={tone.color} />
+      {count > 0 ? <Warning color={tone.color} /> : <Icon name="shield" size={24} color={tone.color} strokeWidth={2} />}
       <View style={styles.summaryTexts}>
         <ThemedText style={[styles.summaryText, { color: tone.color }]}>{tone.text}</ThemedText>
         {taboo > 0 && count > taboo && (
@@ -400,6 +507,45 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 17,
     textAlign: 'center',
+  },
+  picker: {
+    gap: 8,
+    marginTop: 8,
+  },
+  pickerTitle: {
+    fontSize: 15,
+    fontWeight: 700,
+    paddingHorizontal: 4,
+  },
+  pickerList: {
+    borderRadius: 20,
+    paddingHorizontal: 14,
+  },
+  pickerRow: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  pickerText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  pickerName: {
+    fontSize: 15,
+    fontWeight: 600,
+  },
+  pickerEmpty: {
+    paddingHorizontal: 4,
+    marginTop: 8,
+  },
+  check: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheet: {
     flex: 1,

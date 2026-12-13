@@ -13,6 +13,8 @@
 | [식약처 의약품 제품 허가정보](https://www.data.go.kr/data/15095677/openapi.do) | 제품별 주성분 | 같은 인증키로 활용신청 후 `scripts/fetch_dur.py` 실행 |
 | [식약처 DUR 성분정보](https://www.data.go.kr/data/15056780/openapi.do) | 성분 조합 병용금기와 사유, 효능군 중복 | 〃 |
 | [식약처 DUR 품목정보](https://www.data.go.kr/data/15059486/openapi.do) | 제품 단위 병용금기 (앱 데이터 검증용) | 〃 |
+| [국립중앙의료원 전국 약국 정보](https://www.data.go.kr/data/15000576/openapi.do) | 약국 위치, 요일별·공휴일 영업시간 | 같은 인증키로 활용신청 후 `scripts/fetch_pharmacy.py` 실행 |
+| [한국천문연구원 특일 정보](https://www.data.go.kr/data/15012690/openapi.do) | 올해·내년 공휴일 (대체공휴일 포함) | 〃 (없으면 공휴일 영업시간 없이 만듦) |
 
 `ml/.env`, `ml/data/`, 모델 파일은 git에서 제외했습니다.
 
@@ -32,3 +34,5 @@
 | `python3 ml/scripts/fetch_pill_info.py` | 전체 받기 (약 3분). 원본은 `ml/data/pill_info_raw.json`, 앱 데이터는 `mobile/src/data/pills.json`에 저장 |
 | `python3 ml/scripts/fetch_dur.py` | 주성분·DUR 받기 (약 3분, 낱알식별을 먼저 받은 뒤). 원본은 `ml/data/`, 앱 데이터는 `mobile/src/data/dur.json`에 저장 |
 | `python3 ml/scripts/fetch_dur.py --from-raw` | 받아 둔 원본으로 앱 데이터만 다시 만들기 |
+| `python3 ml/scripts/fetch_pharmacy.py` | 약국·공휴일 받기. 원본은 `ml/data/`, 앱 데이터는 `mobile/src/data/pharmacies.json`에 저장 |
+| `python3 -I ml/scripts/test_fetch_pharmacy.py` | 약국 응답 변환 테스트 (네트워크 불필요) |

@@ -1,0 +1,193 @@
+"""전국 약국 위치와 요일별 영업시간을 받아 앱의 "지금 문 연 약국" 데이터로 만든다.
+
+앱이 API를 직접 부르지 않고 이 데이터를 앱 안에 넣어 쓴다. 인증키를 앱에 넣지 않아도 되고,
+인터넷이 느려도 바로 보여 줄 수 있다. 영업시간이 바뀌면 이 스크립트를 다시 돌려 앱을 갱신한다.
+
+준비:
+    공공데이터포털에서 아래 두 API를 활용신청한다. 인증키는 낱알식별 정보와 같은 ml/.env 키를 쓴다.
+      - 국립중앙의료원_전국 약국 정보 조회 서비스 (data.go.kr/data/15000576)
+      - 한국천문연구원_특일 정보 (data.go.kr/data/15012690)   공휴일에는 공휴일 영업시간으로 보여 주기 위해
+
+실행 (저장소 맨 위 폴더에서):
+    python3 ml/scripts/fetch_pharmacy.py              # 받기 + 앱 데이터 만들기 (약 1분)
+    python3 ml/scripts/fetch_pharmacy.py --from-raw   # 받아 둔 원본으로 앱 데이터만 다시 만들기
+
+결과:
+    ml/data/pharmacy_raw.json           API 원본 (약국)
+    ml/data/holidays_raw.json           API 원본 (올해·내년 공휴일)
+    mobile/src/data/pharmacies.json     앱이 읽는 약국 데이터
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import importlib.util
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location("fetch_pill_info", Path(__file__).with_name("fetch_pill_info.py"))
+pill_info = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pill_info)
+
+ROOT = pill_info.ROOT
+RAW = ROOT / "ml" / "data" / "pharmacy_raw.json"
+HOLIDAYS_RAW = ROOT / "ml" / "data" / "holidays_raw.json"
+APP_OUT = ROOT / "mobile" / "src" / "data" / "pharmacies.json"
+
+URL = "https://apis.data.go.kr/B552657/ErmctInsttInfoInqireService/getParmacyListInfoInqire"
+HOLIDAY_URL = "https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo"
+PAGE_SIZE = 1000
+FIELDS = ["dutyName", "dutyAddr", "dutyTel1", "wgs84Lat", "wgs84Lon"] + [
+    f"dutyTime{d}{se}" for d in range(1, 9) for se in "sc"
+]
+
+
+def checked(xml_text: str) -> ET.Element:
+    """XML 응답을 읽는다. 인증 오류 같은 응답이면 RuntimeError."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as err:
+        raise RuntimeError(f"API 응답을 읽지 못했습니다: {xml_text[:300]}") from err
+    code = root.findtext("header/resultCode")
+    if code is None or code.strip() not in ("00", "0000"):
+        message = root.findtext(".//errMsg") or root.findtext("header/resultMsg") or xml_text[:300]
+        raise RuntimeError(f"API 오류 (인증키·활용신청 확인 필요): {message.strip()}")
+    return root
+
+
+def parse_page(xml_text: str) -> tuple[list[dict], int]:
+    """XML 응답 한 쪽 → (약국 목록, 전체 개수)."""
+    root = checked(xml_text)
+    items = [{f: (item.findtext(f) or "").strip() for f in FIELDS} for item in root.iter("item")]
+    return items, int(root.findtext("body/totalCount") or 0)
+
+
+def get(url: str, params: dict) -> str:
+    query = urllib.parse.urlencode(params)
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(f"{url}?{query}", timeout=60) as resp:
+                return resp.read().decode("utf-8")
+        except (urllib.error.URLError, TimeoutError) as err:
+            if attempt == 3:
+                raise
+            print(f"  요청 실패({err}), {attempt * 2}초 뒤 다시 시도", file=sys.stderr)
+            time.sleep(attempt * 2)
+    raise AssertionError("unreachable")
+
+
+def fetch_page(key: str, page: int) -> tuple[list[dict], int]:
+    return parse_page(get(URL, {"serviceKey": key, "pageNo": page, "numOfRows": PAGE_SIZE}))
+
+
+def parse_holidays(xml_text: str) -> list[str]:
+    """특일 정보 한 달 → 쉬는 날 ["2026-12-25", ...]"""
+    days = []
+    for item in checked(xml_text).iter("item"):
+        day = (item.findtext("locdate") or "").strip()
+        if (item.findtext("isHoliday") or "").strip() == "Y" and len(day) == 8:
+            days.append(f"{day[:4]}-{day[4:6]}-{day[6:]}")
+    return days
+
+
+def download_holidays(key: str) -> list[str]:
+    """올해와 내년 공휴일(대체공휴일 포함). 특일 정보 API를 못 쓰면 빈 목록과 경고."""
+    year = dt.date.today().year
+    days: list[str] = []
+    try:
+        for y in (year, year + 1):
+            for m in range(1, 13):
+                params = {"serviceKey": key, "solYear": y, "solMonth": f"{m:02d}", "numOfRows": 50}
+                days.extend(parse_holidays(get(HOLIDAY_URL, params)))
+                time.sleep(0.1)
+    except RuntimeError as err:
+        print(f"경고: 공휴일을 받지 못해 공휴일 영업시간을 쓰지 않습니다. {err}", file=sys.stderr)
+        return []
+    days = sorted(set(days))
+    HOLIDAYS_RAW.write_text(json.dumps(days, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"공휴일 {len(days)}일 ({year}~{year + 1})")
+    return days
+
+
+def download() -> list[dict]:
+    key = pill_info.load_service_key()
+    items, total = fetch_page(key, 1)
+    pages = -(-total // PAGE_SIZE) if total else 1
+    print(f"약국 {total}곳, {pages}쪽")
+    for n in range(2, pages + 1):
+        items.extend(fetch_page(key, n)[0])
+        print(f"  {n}/{pages}쪽, 지금까지 {len(items)}곳")
+        time.sleep(0.2)
+    RAW.parent.mkdir(parents=True, exist_ok=True)
+    RAW.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"원본 저장: {RAW.relative_to(ROOT)} ({len(items)}곳)")
+    download_holidays(key)
+    return items
+
+
+def hhmm(text: str) -> str | None:
+    """"0900" → "0900". 비었거나 이상한 값은 None. 자정 넘김은 "2500"처럼 24 이상으로 온다."""
+    text = text.strip()
+    if len(text) == 3:
+        text = "0" + text
+    if len(text) != 4 or not text.isdigit() or int(text[2:]) >= 60 or int(text[:2]) > 36:
+        return None
+    return text
+
+
+def hours(item: dict) -> str:
+    """요일별 영업시간 8칸(월~일, 공휴일)을 쉼표로 잇는다. 한 칸은 "09001900", 쉬는 날은 빈칸."""
+    days = []
+    for d in range(1, 9):
+        start, close = hhmm(item.get(f"dutyTime{d}s", "")), hhmm(item.get(f"dutyTime{d}c", ""))
+        days.append(f"{start}{close}" if start and close and start != close else "")
+    return ",".join(days)
+
+
+def to_app_row(item: dict) -> list | None:
+    """[이름, 주소, 전화, 위도×1e5, 경도×1e5, 영업시간]. 좌표가 없거나 국내가 아니면 None."""
+    try:
+        lat, lon = float(item["wgs84Lat"]), float(item["wgs84Lon"])
+    except (KeyError, ValueError):
+        return None
+    if not (33 <= lat <= 39 and 124 <= lon <= 132):
+        return None
+    return [item["dutyName"], item["dutyAddr"], item["dutyTel1"], round(lat * 1e5), round(lon * 1e5), hours(item)]
+
+
+def build(items: list[dict]) -> None:
+    rows = [r for r in (to_app_row(i) for i in items) if r]
+    holidays = json.loads(HOLIDAYS_RAW.read_text(encoding="utf-8")) if HOLIDAYS_RAW.exists() else []
+    data = {
+        "source": f"국립중앙의료원 전국 약국 정보 ({dt.date.today().isoformat()} 기준)",
+        "holidays": holidays,
+        "pharmacies": rows,
+    }
+    APP_OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    size = APP_OUT.stat().st_size / 1024 / 1024
+    print(f"앱 데이터: {APP_OUT.relative_to(ROOT)} ({len(rows)}곳, 좌표 없는 {len(items) - len(rows)}곳 제외, {size:.1f}MB)")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--from-raw", action="store_true", help="받아 둔 원본으로 앱 데이터만 다시 만든다")
+    args = parser.parse_args()
+    if args.from_raw:
+        items = json.loads(RAW.read_text(encoding="utf-8"))
+    else:
+        try:
+            items = download()
+        except RuntimeError as err:
+            sys.exit(str(err))
+    build(items)
+
+
+if __name__ == "__main__":
+    main()
