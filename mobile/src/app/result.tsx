@@ -13,10 +13,12 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { COLORS, pills, SHAPES } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { emptyFilters, hasFilters, narrow, type Filters } from '@/lib/narrow';
-import { recognizer } from '@/lib/recognizer';
+import { recognizableCount, recognize } from '@/lib/recognizer';
 import type { Candidate } from '@/lib/types';
 
 const TOP_K = 5;
+// 1순위 확률이 이보다 낮으면 "확신이 낮다"고 알린다.
+const CONFIDENT = 0.5;
 
 export default function ResultScreen() {
   const { uri } = useLocalSearchParams<{ uri?: string }>();
@@ -28,8 +30,7 @@ export default function ResultScreen() {
   useEffect(() => {
     if (!uri) return;
     let cancelled = false;
-    recognizer
-      .recognize(uri, pills, TOP_K)
+    recognize(uri, TOP_K)
       .catch(() => [])
       .then((found) => {
         if (!cancelled) setResult({ uri, candidates: found });
@@ -78,8 +79,10 @@ export default function ResultScreen() {
           </View>
         )}
 
-        {uri && !recognizer.isModel && (
-          <Notice>아직 학습한 모델이 연결되지 않아 후보 순서와 확률은 임의로 만든 값이에요.</Notice>
+        {uri && !loading && (
+          <Notice>
+            {`${candidates.length > 0 && candidates[0].score < CONFIDENT ? '이 사진은 확신이 낮아요. ' : ''}사진으로는 지금 ${recognizableCount}종의 약을 알아봐요. 처음 보는 약은 비슷한 다른 약으로 나올 수 있으니 각인과 모양을 꼭 함께 확인하세요.`}
+          </Notice>
         )}
 
         <View style={styles.section}>
@@ -98,11 +101,11 @@ export default function ResultScreen() {
               ))}
             </View>
           ) : (
-            filtering && (
-              <ThemedText type="small" themeColor="textSecondary">
-                조건에 맞는 약이 없어요. 조건을 하나씩 풀어 보세요.
-              </ThemedText>
-            )
+            <ThemedText type="small" themeColor="textSecondary">
+              {filtering
+                ? '조건에 맞는 약이 없어요. 조건을 하나씩 풀어 보세요.'
+                : '사진을 알아보지 못했어요. 아래에서 모양·색·각인으로 찾아 주세요.'}
+            </ThemedText>
           )}
         </View>
 

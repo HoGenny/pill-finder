@@ -210,6 +210,7 @@ export default function SettingsScreen() {
         <Row label="약 데이터" value={`식약처 ${pills.length.toLocaleString()}종`} />
         <Row label="이용약관" href={{ pathname: '/terms/[doc]', params: { doc: 'terms' } }} />
         <Row label="개인정보 처리방침" href={{ pathname: '/terms/[doc]', params: { doc: 'privacy' } }} />
+        <Row label="데이터 출처" href={{ pathname: '/terms/[doc]', params: { doc: 'sources' } }} />
         <Row label="앱 버전" value={Constants.expoConfig?.version ?? '-'} last />
       </Group>
 

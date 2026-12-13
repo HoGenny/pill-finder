@@ -11,6 +11,8 @@ ml/runs/
 *.onnx
 *.tflite
 *.pte
+*.mlpackage
+*.mlmodelc
 
 # Python
 __pycache__/

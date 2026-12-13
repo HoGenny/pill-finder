@@ -15,7 +15,8 @@ const CONTACT = '[문의 이메일]';
 const OPERATOR = '[운영자 이름]';
 
 type Section = { title: string; body: string };
-const DOCS: Record<string, { title: string; sections: Section[] }> = {
+// undated: 동의 문서가 아니라 시행일을 보여 주지 않는다.
+const DOCS: Record<string, { title: string; sections: Section[]; undated?: boolean }> = {
   terms: {
     title: '이용약관',
     sections: [
@@ -98,6 +99,23 @@ const DOCS: Record<string, { title: string; sections: Section[] }> = {
       },
     ],
   },
+  sources: {
+    title: '데이터 출처',
+    undated: true,
+    sections: [
+      {
+        title: '약 정보',
+        body: '식품의약품안전처 의약품 낱알식별 정보, 의약품 제품 허가정보 (공공데이터포털)',
+      },
+      { title: '병용금기·중복 성분', body: '식품의약품안전처 DUR 성분정보 (공공데이터포털)' },
+      { title: '회수·판매중지', body: '식품의약품안전처 의약품 회수·판매중지 정보 (공공데이터포털)' },
+      { title: '약국과 영업시간', body: '국립중앙의료원 전국 약국 정보 (공공데이터포털)' },
+      {
+        title: '사진 인식 모델',
+        body: '이 앱의 알약 사진 인식 모델은 과학기술정보통신부의 재원으로 한국지능정보사회진흥원의 지원을 받아 구축된 "약품식별 인공지능 개발을 위한 경구약제 이미지 데이터"를 활용하여 학습했습니다. 이 데이터는 AI 허브(aihub.or.kr)에서 내려받을 수 있습니다.',
+      },
+    ],
+  },
 };
 
 export default function TermsScreen() {
@@ -110,9 +128,11 @@ export default function TermsScreen() {
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}>
       <Stack.Screen options={{ title: content.title }} />
-      <ThemedText themeColor="textSecondary" style={styles.version}>
-        시행일 {TERMS_VERSION}
-      </ThemedText>
+      {!content.undated && (
+        <ThemedText themeColor="textSecondary" style={styles.version}>
+          시행일 {TERMS_VERSION}
+        </ThemedText>
+      )}
       <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
         {content.sections.map((section) => (
           <View key={section.title} style={styles.section}>

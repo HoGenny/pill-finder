@@ -120,7 +120,7 @@ export default function HomeScreen() {
         <HeroPills />
         <View style={styles.heroText}>
           <ThemedText style={styles.heroTitle}>사진으로 찾기</ThemedText>
-          <ThemedText style={styles.heroCaption}>한 알도, 여러 알도 한 번에</ThemedText>
+          <ThemedText style={styles.heroCaption}>알약 한 알을 찍어 찾아요</ThemedText>
         </View>
         <View style={styles.heroButtons}>
           <Pressable
