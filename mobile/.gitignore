@@ -44,4 +44,6 @@ example
 
 # 네이티브 폴더는 app.json과 modules/에서 매번 다시 만든다 (expo prebuild)
 /ios
+# 출시 아카이브 (scripts/release-ios.sh)
+/release
 /android

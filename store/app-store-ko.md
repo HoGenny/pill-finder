@@ -75,13 +75,19 @@ Alrok helps users identify pills and manage their medications. All features work
 - Photo search: tap the camera button and take or choose a photo of a single pill. Recognition runs on-device with a Core ML model; photos are not uploaded. It currently recognizes 189 common pills, so the results screen also offers search by shape, color and imprint.
 - Search by imprint/shape/color: Home > "모양·색·각인".
 - Interaction check: Home > "같이 먹어도 될까?" uses the Korean MFDS DUR data.
-- Nearby pharmacies: the 약국 tab uses location only while the app is in use.
+- Nearby pharmacies: the 약국 tab uses location only while the app is in use. Pharmacy data covers South Korea only, so outside Korea the list shows distant pharmacies.
 - Medication reminders use local notifications.
 
 Sign in (optional) only backs up the user's medicine cabinet. You can test it with Sign in with Apple; Kakao login needs a Korean Kakao account. Account deletion: Settings > 계정 삭제.
 
-Results are shown for reference only, and the app tells users to confirm with a pharmacist or doctor. Data sources: Korean Ministry of Food and Drug Safety and National Medical Center open data (data.go.kr).
+Alrok is an information and reminder tool. It does not diagnose, prescribe, sell medicine, or connect users with medical providers. All drug, interaction, recall and pharmacy information comes from public government open data (Korean Ministry of Food and Drug Safety and National Medical Center, data.go.kr), and every result screen tells users to confirm with a pharmacist or doctor. The photo model was trained on a public dataset provided by NIA (AI Hub), and the app states how many pills it recognizes.
 ```
+
+### 제출 직전에 확인할 것
+
+- Supabase 무료 프로젝트는 7일 동안 쓰지 않으면 멈춘다. 심사 중에 멈추면 로그인이 실패해 리젝되니, 제출 직전에 대시보드에서 켜져 있는지 보고 심사가 끝날 때까지 가끔 로그인해 둔다.
+- 판매 국가는 **대한민국만** 고른다 (약·약국 데이터가 한국 것뿐).
+- TestFlight로 실제 아이폰에서 사진 찾기·약봉투·알림·로그인·계정 삭제를 한 번씩 해 본다 (실기기에서 꺼지면 2.1로 리젝).
 
 ## 앱 개인정보 보호 (설문 답 참고)
 

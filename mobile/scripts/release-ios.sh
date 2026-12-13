@@ -39,10 +39,11 @@ BUILD=$(node -p "require('./app.json').expo.ios.buildNumber")
 TEAM=$(node -p "require('./app.json').expo.ios.appleTeamId")
 echo "알록 $VERSION ($BUILD) 출시 빌드를 만들어요."
 
-npx expo prebuild --platform ios --no-install >/dev/null
+# --clean: app.json에서 뺀 설정(권한 문구 등)이 예전 ios 폴더에 남지 않게 매번 새로 만든다
+npx expo prebuild --platform ios --clean --no-install >/dev/null
 (cd ios && pod install >/dev/null)
 
-OUT=ios/build/release
+OUT=release  # ios 폴더는 --clean 으로 지워지므로 밖에 둔다 (gitignore)
 ARCHIVE=$OUT/alrok-$VERSION-$BUILD.xcarchive
 rm -rf "$ARCHIVE"
 xcodebuild archive \
