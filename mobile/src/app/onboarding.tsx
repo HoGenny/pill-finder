@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -13,6 +13,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { AlrokLogo } from '@/components/alrok-logo';
 import { Icon } from '@/components/icon';
 import { LoginButtons } from '@/components/login-buttons';
 import { BagArt, PharmacyArt, SearchArt } from '@/components/onboarding-art';
@@ -23,7 +24,8 @@ import { useAuth } from '@/lib/auth';
 import { onboarding } from '@/lib/onboarding';
 
 // 처음 실행했을 때 한 번 보여 주는 소개 화면 (디자인 캔버스 Onboarding-1·2·3).
-// 3장이 위쪽 막대와 함께 저절로 넘어가고, 옆으로 밀어서 넘길 수도 있다. 아래에는 로그인 버튼이 계속 붙어 있다.
+// 3장이 위쪽 막대와 함께 저절로 넘어가고, 옆으로 밀거나 화면 왼쪽·오른쪽 가장자리를 눌러 넘길 수도 있다.
+// 아래에는 로그인 버튼이 계속 붙어 있다.
 const PAGE_MS = 5000;
 
 const PAGES: { title: string; body: string; art: ReactNode }[] = [
@@ -52,6 +54,8 @@ export default function OnboardingScreen() {
   const reduceMotion = useReducedMotion();
   const scroll = useRef<ScrollViewInstance>(null);
   const [page, setPage] = useState(0);
+  // 같은 장을 처음부터 다시 채울 때 올린다 (첫 장에서 왼쪽을 누르면).
+  const [round, setRound] = useState(0);
   const progress = useSharedValue(0);
   const last = PAGES.length - 1;
 
@@ -65,8 +69,18 @@ export default function OnboardingScreen() {
   }, [auth.status]);
 
   function goTo(next: number) {
+    if (next === page) {
+      setRound((r) => r + 1);
+      return;
+    }
     scroll.current?.scrollTo({ x: next * width, animated: true });
     setPage(next);
+  }
+
+  // 화면 왼쪽 1/3을 누르면 이전 장, 오른쪽 1/3을 누르면 다음 장 (이야기 넘기듯).
+  function tap(x: number) {
+    if (x < width / 3) goTo(Math.max(page - 1, 0));
+    else if (x > (width * 2) / 3 && page < last) goTo(page + 1);
   }
 
   // 지금 장의 막대를 채우고, 다 차면 다음 장으로. 움직임 줄이기를 켜 두면 저절로 넘기지 않는다.
@@ -81,7 +95,7 @@ export default function OnboardingScreen() {
     });
     return () => cancelAnimation(progress);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, reduceMotion]);
+  }, [page, round, reduceMotion]);
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top + 12 }]}>
@@ -94,6 +108,9 @@ export default function OnboardingScreen() {
           <Bar key={i} index={i} page={page} progress={progress} />
         ))}
       </View>
+      <View style={[styles.inset, styles.brand]}>
+        <AlrokLogo height={24} />
+      </View>
 
       <ScrollView
         ref={scroll}
@@ -103,9 +120,12 @@ export default function OnboardingScreen() {
         style={styles.pager}
         onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}>
         {PAGES.map((item, i) => (
-          <View key={item.title} style={[styles.page, { width }]}>
+          <Pressable
+            key={item.title}
+            accessible={false}
+            onPress={(e) => tap(e.nativeEvent.pageX)}
+            style={[styles.page, { width }]}>
             <View style={styles.inset}>
-              <ThemedText style={[styles.eyebrow, { color: theme.accent }]}>알록</ThemedText>
               <ThemedText style={styles.title}>{item.title}</ThemedText>
               <ThemedText themeColor="textSecondary" style={styles.body}>
                 {item.body}
@@ -115,14 +135,14 @@ export default function OnboardingScreen() {
             {i === last && (
               <View style={[styles.inset, styles.noteWrap]}>
                 <View style={[styles.note, { backgroundColor: theme.backgroundElement }]}>
-                  <Icon name="shield" size={20} color={theme.accent} strokeWidth={2} />
-                  <ThemedText style={styles.noteText}>
-                    결과는 참고용이에요. 복용 전에는 약사·의사에게 확인하세요.
+                  <Icon name="shield" size={18} color={theme.accent} strokeWidth={2} />
+                  <ThemedText style={styles.noteText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+                    결과는 참고용이에요. 복용 전 약사와 상담하세요.
                   </ThemedText>
                 </View>
               </View>
             )}
-          </View>
+          </Pressable>
         ))}
       </ScrollView>
 
@@ -164,25 +184,20 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 20,
   },
-  eyebrow: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: 700,
-    textAlign: 'center',
+  brand: {
+    marginTop: 20,
+    alignItems: 'flex-start',
   },
   title: {
-    marginTop: 8,
     fontSize: 28,
     lineHeight: 36,
     fontWeight: 800,
     letterSpacing: -0.8,
-    textAlign: 'center',
   },
   body: {
-    marginTop: 10,
+    marginTop: 8,
     fontSize: 15,
     lineHeight: 23,
-    textAlign: 'center',
   },
   art: {
     flex: 1,
@@ -193,15 +208,16 @@ const styles = StyleSheet.create({
   },
   note: {
     paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 20,
+    paddingHorizontal: 14,
+    borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'center',
+    gap: 8,
   },
   noteText: {
-    flex: 1,
+    flexShrink: 1,
     fontSize: 13,
-    lineHeight: 20,
+    lineHeight: 18,
   },
 });
