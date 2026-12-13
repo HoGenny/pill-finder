@@ -55,7 +55,11 @@ def load_service_key() -> str:
 
 def fetch_page(key: str, page: int, retries: int = 3) -> dict:
     query = urllib.parse.urlencode({"serviceKey": key, "pageNo": page, "numOfRows": PAGE_SIZE, "type": "json"})
-    url = f"{ENDPOINT}?{query}"
+    return fetch_page_url(f"{ENDPOINT}?{query}", retries)
+
+
+def fetch_page_url(url: str, retries: int = 3) -> dict:
+    """요청 주소 하나를 받아 JSON으로 돌려준다. 네트워크 오류는 잠시 쉬었다 다시 시도한다."""
     for attempt in range(1, retries + 1):
         try:
             with urllib.request.urlopen(url, timeout=30) as resp:
@@ -68,7 +72,7 @@ def fetch_page(key: str, page: int, retries: int = 3) -> dict:
         except (urllib.error.URLError, TimeoutError) as err:
             if attempt == retries:
                 raise
-            print(f"  {page}쪽 요청 실패({err}), {attempt * 2}초 뒤 다시 시도", file=sys.stderr)
+            print(f"  요청 실패({err}), {attempt * 2}초 뒤 다시 시도", file=sys.stderr)
             time.sleep(attempt * 2)
     raise AssertionError("unreachable")
 

@@ -1,17 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Chip } from '@/components/chip';
+import { PillSearch } from '@/components/pill-search';
 import { ThemedText } from '@/components/themed-text';
-import { pills } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
-import { nameKey } from '@/lib/bag-parser';
 import { shortName, type Med } from '@/lib/cabinet';
 
 const PER_DAY = [1, 2, 3, 4];
 const TIMINGS = ['식전 30분', '식후 30분', '식후 즉시', '취침 전'];
-const MAX_RESULTS = 30;
 
 type Props = {
   /** 고칠 약. 새로 추가할 때는 null. */
@@ -46,22 +44,10 @@ function EditorBody({ med, onSave, onDelete, onClose }: Omit<Props, 'visible'>) 
   const [picked, setPicked] = useState<{ pillId?: string; name: string } | null>(
     med ? { pillId: med.pillId, name: med.name } : null,
   );
-  const [query, setQuery] = useState('');
   const [dose, setDose] = useState(med?.dose ?? '1정');
   const [perDay, setPerDay] = useState(med?.perDay);
   const [timing, setTiming] = useState(med?.timing);
   const [days, setDays] = useState(med?.days ? String(med.days) : '');
-
-  const results = useMemo(() => {
-    const key = nameKey(query);
-    if (key.length < 2) return [];
-    const found = [];
-    for (const pill of pills) {
-      if (nameKey(pill.name).includes(key)) found.push(pill);
-      if (found.length >= MAX_RESULTS) break;
-    }
-    return found;
-  }, [query]);
 
   const input = [styles.input, { color: theme.text, backgroundColor: theme.background, borderColor: theme.border }];
 
@@ -97,34 +83,10 @@ function EditorBody({ med, onSave, onDelete, onClose }: Omit<Props, 'visible'>) 
                 <ThemedText style={[styles.pickedName, { color: theme.accent }]}>{shortName(picked.name)}</ThemedText>
               </View>
             )}
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
+            <PillSearch
               placeholder={picked ? '다른 약으로 바꾸려면 이름을 검색하세요' : '약 이름을 검색하세요 (예: 타이레놀)'}
-              placeholderTextColor={theme.textSecondary}
-              autoCorrect={false}
-              style={input}
+              onPick={(pill) => setPicked({ pillId: pill.id, name: pill.name })}
             />
-            {results.map((pill) => (
-              <Pressable
-                key={pill.id}
-                accessibilityRole="button"
-                onPress={() => {
-                  setPicked({ pillId: pill.id, name: pill.name });
-                  setQuery('');
-                }}
-                style={({ pressed }) => [styles.result, { borderColor: theme.border, opacity: pressed ? 0.6 : 1 }]}>
-                <ThemedText style={styles.resultName}>{shortName(pill.name)}</ThemedText>
-                <ThemedText themeColor="textSecondary" style={styles.resultCompany}>
-                  {pill.company}
-                </ThemedText>
-              </Pressable>
-            ))}
-            {query.trim().length >= 2 && results.length === 0 && (
-              <ThemedText themeColor="textSecondary" style={styles.hint}>
-                찾는 약이 없어요. 낱알 정보가 있는 알약·캡슐만 검색할 수 있어요.
-              </ThemedText>
-            )}
           </Field>
         </View>
 
@@ -232,23 +194,6 @@ const styles = StyleSheet.create({
   pickedName: {
     fontSize: 15,
     fontWeight: 700,
-  },
-  result: {
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  resultName: {
-    fontSize: 15,
-    lineHeight: 21,
-    fontWeight: 600,
-  },
-  resultCompany: {
-    fontSize: 12.5,
-    lineHeight: 18,
-  },
-  hint: {
-    fontSize: 13,
-    lineHeight: 19,
   },
   chips: {
     flexDirection: 'row',

@@ -8,6 +8,7 @@ import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
+import { ingredientsOf } from '@/lib/interactions';
 
 export default function PillDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -26,6 +27,7 @@ export default function PillDetailScreen() {
     ['업체', pill.company],
     ['구분', pill.otc],
     ['분류', pill.className],
+    ['주성분', ingredientsOf(pill.id).join(', ') || '정보 없음'],
     ['각인 (앞)', pill.imprintFront || '없음'],
     ['각인 (뒤)', pill.imprintBack || '없음'],
     ['모양', pill.shape],

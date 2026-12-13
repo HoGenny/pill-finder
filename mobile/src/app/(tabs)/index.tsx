@@ -9,7 +9,7 @@ import { TodayCard } from '@/components/today-card';
 import { ThemedText } from '@/components/themed-text';
 import { usingSampleData } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
-import { findByPhoto, openResult, showMessage } from '@/lib/photo';
+import { findByPhoto, openResult } from '@/lib/photo';
 
 function Card({
   onPress,
@@ -61,10 +61,6 @@ function Tile({
       </View>
     </Card>
   );
-}
-
-function comingSoon(feature: string) {
-  showMessage('준비 중이에요', `${feature} 기능은 곧 추가할 예정이에요.`);
 }
 
 /** 시안 속 파란 카드 오른쪽의 알약 두 개. 장식이라 읽지 않게 한다. */
@@ -136,7 +132,7 @@ export default function HomeScreen() {
           icon="shield"
           title="같이 먹어도 될까?"
           caption="병용금기·중복 성분"
-          onPress={() => comingSoon('병용금기 확인')}
+          onPress={() => router.push('/interaction')}
         />
       </View>
 

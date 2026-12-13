@@ -34,6 +34,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings" options={{ title: '설정' }} />
         <Stack.Screen name="bag" options={{ title: '약봉투 등록' }} />
         <Stack.Screen name="reminder/[groupId]" options={{ title: '복약 알림' }} />
+        <Stack.Screen name="interaction" options={{ title: '같이 먹어도 될까?' }} />
       </Stack>
     </ThemeProvider>
   );

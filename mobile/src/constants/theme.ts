@@ -17,6 +17,13 @@ export const Colors = {
     onAccent: '#FFFFFF',
     warningBackground: '#FFF4E0',
     warningText: '#7A4B00',
+    // 같이 먹어도 될까?: 금기(빨강), 주의(주황), 괜찮음(초록)
+    danger: '#C42B1C',
+    dangerSoft: '#FDECEA',
+    caution: '#B93A0A',
+    cautionSoft: '#FFF1E8',
+    safe: '#0B6B49',
+    safeSoft: '#E3F4EC',
     shadow: 'rgba(25, 31, 40, 0.10)',
   },
   dark: {
@@ -32,6 +39,12 @@ export const Colors = {
     onAccent: '#FFFFFF',
     warningBackground: '#3A2C12',
     warningText: '#F5C97A',
+    danger: '#FF8A80',
+    dangerSoft: '#3A1A1A',
+    caution: '#FFB088',
+    cautionSoft: '#3A2116',
+    safe: '#7FD6A8',
+    safeSoft: '#12301F',
     shadow: 'rgba(0, 0, 0, 0.45)',
   },
 } as const;

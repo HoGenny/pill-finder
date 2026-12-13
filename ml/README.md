@@ -10,6 +10,9 @@
 | :--- | :--- | :--- |
 | [AI Hub 경구약제 이미지](https://aihub.or.kr/aihubdata/data/view.do?currMenu=115&topMenu=100&dataSetSn=576) | 학습용 사진과 라벨 (5,000종, 약 279만 장, 전체 4.5TB) | AI Hub에서 사용 신청 (내국인만 가능). 전체가 아니라 일부 종만 받습니다. |
 | [식약처 의약품 낱알식별 정보](https://www.data.go.kr/data/15057639/openapi.do) | 약 이름, 각인, 모양, 색, 제품 사진 | 공공데이터포털에서 활용신청 후 인증키를 `ml/.env`에 넣고 `scripts/fetch_pill_info.py` 실행 |
+| [식약처 의약품 제품 허가정보](https://www.data.go.kr/data/15095677/openapi.do) | 제품별 주성분 | 같은 인증키로 활용신청 후 `scripts/fetch_dur.py` 실행 |
+| [식약처 DUR 성분정보](https://www.data.go.kr/data/15056780/openapi.do) | 성분 조합 병용금기와 사유, 효능군 중복 | 〃 |
+| [식약처 DUR 품목정보](https://www.data.go.kr/data/15059486/openapi.do) | 제품 단위 병용금기 (앱 데이터 검증용) | 〃 |
 
 `ml/.env`, `ml/data/`, 모델 파일은 git에서 제외했습니다.
 
@@ -27,3 +30,5 @@
 | `python3 -I ml/scripts/test_fetch_pill_info.py` | API 응답 변환 테스트 (네트워크 불필요) |
 | `python3 ml/scripts/fetch_pill_info.py --max-pages 1` | 100개만 받아 인증키 확인 |
 | `python3 ml/scripts/fetch_pill_info.py` | 전체 받기 (약 3분). 원본은 `ml/data/pill_info_raw.json`, 앱 데이터는 `mobile/src/data/pills.json`에 저장 |
+| `python3 ml/scripts/fetch_dur.py` | 주성분·DUR 받기 (약 3분, 낱알식별을 먼저 받은 뒤). 원본은 `ml/data/`, 앱 데이터는 `mobile/src/data/dur.json`에 저장 |
+| `python3 ml/scripts/fetch_dur.py --from-raw` | 받아 둔 원본으로 앱 데이터만 다시 만들기 |

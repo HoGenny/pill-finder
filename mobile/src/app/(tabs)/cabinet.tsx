@@ -145,7 +145,22 @@ export default function CabinetScreen() {
           <Button label="약봉투 찍어 등록" onPress={() => router.push('/bag')} style={styles.emptyButton} />
         </View>
       ) : (
-        groups.map((group) => <Group key={group.id} group={group} />)
+        <>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/interaction')}
+            style={({ pressed }) => [
+              styles.checkButton,
+              { backgroundColor: theme.accentSoft, opacity: pressed ? 0.7 : 1 },
+            ]}>
+            <Icon name="shield" color={theme.accent} />
+            <ThemedText style={[styles.checkLabel, { color: theme.accent }]}>같이 먹어도 될까? 확인하기</ThemedText>
+            <Icon name="chevron" size={18} color={theme.accent} strokeWidth={2} />
+          </Pressable>
+          {groups.map((group) => (
+            <Group key={group.id} group={group} />
+          ))}
+        </>
       )}
     </TabScreen>
   );
@@ -195,6 +210,19 @@ const styles = StyleSheet.create({
   },
   group: {
     gap: 8,
+  },
+  checkButton: {
+    height: 56,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  checkLabel: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: 700,
   },
   groupHeader: {
     flexDirection: 'row',
