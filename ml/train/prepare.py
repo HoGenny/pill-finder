@@ -7,7 +7,8 @@
     cd ml && .venv/bin/python -m train.prepare --bundles 76 46 --out data/pill100
 
 사진은 zip 그대로(TS_76_단일.zip) 두어도 되고 압축을 풀어 두어도 된다. 이미 만든 사진은 건너뛰므로
-중간에 멈춰도 다시 실행하면 이어서 만든다. 결과: <out>/crops/<약 코드>/*.jpg, <out>/index.json
+중간에 멈춰도 다시 실행하면 이어서 만든다. 잘라 둔 뒤 원본 zip을 지워도 그 사진은 계속 쓴다
+(디스크가 모자라 scripts/pick_bundles.py 의 순서대로 나눠 받을 때). 결과: <out>/crops/<약 코드>/*.jpg, <out>/index.json
 """
 
 from __future__ import annotations
@@ -138,7 +139,12 @@ def main() -> None:
     print(f'라벨 {len(rows):,}장, 약 {len({r["code"] for r in rows})}종')
 
     sources = Sources(base / SOURCE_DIR, args.bundles)
-    found = [r for r in rows if sources.get(r['file'])]
+
+    def crop_path(r: dict) -> str:
+        return f'crops/{r["code"]}/{Path(r["file"]).stem}.jpg'
+
+    # 원본 zip을 지운 묶음도, 이미 잘라 둔 사진이 있으면 그대로 쓴다 (디스크가 모자라 나눠 받을 때)
+    found = [r for r in rows if sources.get(r['file']) or (args.out / crop_path(r)).exists()]
     print(f'사진을 찾은 것 {len(found):,}장 / {len(rows):,}장')
     if not found:
         raise SystemExit(f'사진이 없습니다. {base / SOURCE_DIR} 에 TS_n_단일.zip 또는 압축 푼 폴더를 두세요.')
@@ -153,7 +159,7 @@ def main() -> None:
 
     jobs, samples = [], []
     for r in found:
-        rel = f'crops/{r["code"]}/{Path(r["file"]).stem}.jpg'
+        rel = crop_path(r)
         jobs.append((sources.get(r['file']), r['bbox'], str(args.out / rel), args.size, args.margin))
         window = crop_window(r['bbox'], *r['image_size'], args.margin)
         samples.append({'path': rel, 'label': label_of[r['code']], 'condition': r['condition'],
