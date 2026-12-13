@@ -159,7 +159,8 @@ def to_app_row(item: dict) -> list | None:
         return None
     if not (33 <= lat <= 39 and 124 <= lon <= 132):
         return None
-    return [item["dutyName"], item["dutyAddr"], item["dutyTel1"], round(lat * 1e5), round(lon * 1e5), hours(item)]
+    name, address, tel = (" ".join(item.get(k, "").split()) for k in ("dutyName", "dutyAddr", "dutyTel1"))
+    return [name, address, tel, round(lat * 1e5), round(lon * 1e5), hours(item)]
 
 
 def build(items: list[dict]) -> None:

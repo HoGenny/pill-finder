@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import type { ReactNode } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -9,7 +9,7 @@ import { TodayCard } from '@/components/today-card';
 import { ThemedText } from '@/components/themed-text';
 import { usingSampleData } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
-import { useLocation } from '@/lib/location';
+import { refreshLocation, useLocation } from '@/lib/location';
 import { describe, hasPharmacyData, nearby } from '@/lib/pharmacies';
 import { findByPhoto, openResult } from '@/lib/photo';
 
@@ -93,6 +93,11 @@ function HeroPills() {
 export default function HomeScreen() {
   const theme = useTheme();
   const location = useLocation();
+  useFocusEffect(
+    useCallback(() => {
+      refreshLocation(60_000);
+    }, []),
+  );
   const nearestText = nearestPharmacyText(location);
 
   return (

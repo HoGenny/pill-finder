@@ -10,6 +10,7 @@ export type LocationState =
 
 /** 현재 위치는 기기에 저장하지 않고 앱이 켜져 있는 동안만 기억한다. */
 let state: LocationState = { status: 'checking' };
+let fixedAt = 0;
 const listeners = new Set<() => void>();
 
 function set(next: LocationState) {
@@ -35,6 +36,7 @@ async function locate() {
     const last = prev ? null : await Location.getLastKnownPositionAsync();
     if (last) set({ status: 'granted', coords: toCoords(last), locating: true });
     const now = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    fixedAt = Date.now();
     set({ status: 'granted', coords: toCoords(now), locating: false });
   } catch {
     if (state.status === 'granted' && state.coords) set({ ...state, locating: false });
@@ -60,8 +62,11 @@ export async function requestLocation() {
   set({ status: 'denied' });
 }
 
-/** 다시 찾기 */
-export function refreshLocation() {
-  if (state.status === 'granted') return locate();
-  return checkLocation();
+/** 다시 찾기. 화면에 돌아올 때 부르며, 위치를 잡은 지 maxAge(ms)가 안 됐으면 그대로 둔다. */
+export function refreshLocation(maxAge = 0) {
+  if (state.status === 'granted') {
+    if (state.locating || Date.now() - fixedAt < maxAge) return;
+    return locate();
+  }
+  if (state.status !== 'checking') return checkLocation();
 }

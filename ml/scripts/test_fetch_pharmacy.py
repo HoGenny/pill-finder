@@ -13,7 +13,7 @@ spec.loader.exec_module(fetch)
 PAGE = """<?xml version="1.0" encoding="UTF-8"?>
 <response><header><resultCode>00</resultCode><resultMsg>NORMAL SERVICE.</resultMsg></header>
 <body><items><item>
-<dutyName>테스트약국</dutyName><dutyAddr>서울특별시 어딘가 1</dutyAddr><dutyTel1>02-000-0000</dutyTel1>
+<dutyName> 테스트약국 </dutyName><dutyAddr>서울특별시 어딘가 1   </dutyAddr><dutyTel1>02-000-0000</dutyTel1>
 <dutyTime1s>0900</dutyTime1s><dutyTime1c>1900</dutyTime1c>
 <dutyTime6s>930</dutyTime6s><dutyTime6c>1300</dutyTime6c>
 <dutyTime7s>1000</dutyTime7s><dutyTime7c>2500</dutyTime7c>
@@ -25,7 +25,7 @@ PAGE = """<?xml version="1.0" encoding="UTF-8"?>
 # 1) 정상 응답
 items, total = fetch.parse_page(PAGE)
 assert total == 2 and len(items) == 2
-assert items[0]["dutyName"] == "테스트약국" and items[0]["dutyTime2s"] == ""
+assert items[0]["dutyName"] == "테스트약국"  # findtext 뒤 strip and items[0]["dutyTime2s"] == ""
 
 # 2) 영업시간: 세 자리 보정, 자정 넘김 유지, 여는 시각=닫는 시각은 쉬는 날로
 row = fetch.to_app_row(items[0])

@@ -63,6 +63,12 @@ function call(tel: string) {
 
 export default function PharmacyScreen() {
   const location = useLocation();
+  // 탭에 돌아올 때 위치를 새로 잡는다 (1분 안에 잡았으면 그대로). 설정에서 권한을 켜고 돌아온 경우도 여기서 반영된다.
+  useFocusEffect(
+    useCallback(() => {
+      refreshLocation(60_000);
+    }, []),
+  );
 
   let body;
   if (!hasPharmacyData) {
@@ -93,7 +99,7 @@ export default function PharmacyScreen() {
         title="위치를 찾지 못했어요"
         text="잠시 뒤 다시 시도해 주세요."
         action="다시 찾기"
-        onAction={refreshLocation}
+        onAction={() => refreshLocation()}
       />
     );
   } else if (!location.coords) {
@@ -112,6 +118,14 @@ function Nearest({ lat, lon }: { lat: number; lon: number }) {
   const [filter, setFilter] = useState<Filter>('open');
   const [selected, setSelected] = useState<number | null>(null);
   const list = nearby(lat, lon, now, { filter });
+
+  // 위치가 더 정확해지면 지도도 따라간다 (처음 위치는 initialRegion).
+  useEffect(() => {
+    map.current?.animateToRegion(
+      { latitude: lat, longitude: lon, latitudeDelta: MAP_DELTA, longitudeDelta: MAP_DELTA },
+      300,
+    );
+  }, [lat, lon]);
 
   const select = (item: Nearby) => {
     setSelected(item.pharmacy.id === selected ? null : item.pharmacy.id);
