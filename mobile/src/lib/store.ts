@@ -24,15 +24,18 @@ export function createStore<T>(key: string, initial: T) {
     return loading;
   }
 
-  return {
+  const store = {
+    key,
     /** 저장소에서 다 읽어 올 때까지 기다린다. 알림 예약처럼 화면 밖에서 쓸 때 부른다. */
     ready: load,
     get: () => value,
-    async set(update: (current: T) => T) {
+    /** fromSync: 계정에서 받아 온 값으로 바꿀 때. 이때는 다시 올리지 않는다. */
+    async set(update: (current: T) => T, { fromSync = false } = {}) {
       await load();
       value = update(value);
       emit();
       await AsyncStorage.setItem(key, JSON.stringify(value));
+      if (!fromSync) changeListeners.forEach((listener) => listener(key));
     },
     use(): T {
       return useSyncExternalStore(
@@ -44,6 +47,28 @@ export function createStore<T>(key: string, initial: T) {
         () => value,
       );
     },
+  };
+  stores.set(key, store as unknown as AnyStore);
+  return store;
+}
+
+type AnyStore = {
+  key: string;
+  ready: () => Promise<void>;
+  get: () => unknown;
+  set: (update: (current: unknown) => unknown, options?: { fromSync?: boolean }) => Promise<void>;
+};
+
+/** 만들어진 저장소 전체 (계정 동기화가 키로 찾는다) */
+export const stores = new Map<string, AnyStore>();
+
+const changeListeners = new Set<(key: string) => void>();
+
+/** 사용자가 어떤 저장소든 바꾸면 알린다. 돌려준 함수로 그만 듣는다. */
+export function onStoreChange(listener: (key: string) => void) {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
   };
 }
 

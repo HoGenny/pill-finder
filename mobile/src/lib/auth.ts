@@ -1,0 +1,239 @@
+import type { User } from '@supabase/supabase-js';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import Constants from 'expo-constants';
+import * as Crypto from 'expo-crypto';
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
+import { useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
+
+import { createStore } from '@/lib/store';
+import { supabase } from '@/lib/supabase';
+import { startSync, stopSync } from '@/lib/sync';
+
+/** 약관을 고치면 올린다. 가입할 때 동의한 판을 profiles에 남긴다. */
+export const TERMS_VERSION = '2026-12-13';
+
+export type Provider = 'apple' | 'kakao';
+export type Profile = { nickname: string; reminderOptIn: boolean };
+
+export type AuthState =
+  /** mobile/.env에 Supabase 값이 없음 */
+  | { status: 'unconfigured' }
+  | { status: 'loading' }
+  | { status: 'signedOut' }
+  /** 로그인은 했고 가입(닉네임·동의)을 아직 안 마침 */
+  | { status: 'needsSignup'; user: User; provider: Provider; suggestedName: string }
+  | { status: 'signedIn'; user: User; provider: Provider; profile: Profile };
+
+let state: AuthState = supabase ? { status: 'loading' } : { status: 'unconfigured' };
+const listeners = new Set<() => void>();
+function setState(next: AuthState) {
+  state = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function useAuth(): AuthState {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => state,
+  );
+}
+
+export const getAuth = () => state;
+
+/** 마지막으로 읽은 프로필. 인터넷 없이 앱을 켜도 로그인 상태를 보여 주려고 둔다. */
+const profileCache = createStore<{ userId: string; profile: Profile | null }>('auth.profile.v1', {
+  userId: '',
+  profile: null,
+});
+
+/** 애플은 이름을 처음 로그인할 때 한 번만 준다. 가입 화면의 닉네임 칸에 미리 넣으려고 잠깐 둔다. */
+let appleName = '';
+
+function providerOf(user: User): Provider {
+  return user.app_metadata.provider === 'kakao' ? 'kakao' : 'apple';
+}
+
+function nameFrom(user: User): string {
+  const meta = user.user_metadata ?? {};
+  return String(appleName || meta.nickname || meta.name || meta.full_name || meta.preferred_username || '').slice(
+    0,
+    20,
+  );
+}
+
+async function applyUser(user: User | null) {
+  if (!supabase) return;
+  if (!user) {
+    stopSync();
+    setState({ status: 'signedOut' });
+    return;
+  }
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('nickname, reminder_opt_in')
+    .eq('id', user.id)
+    .maybeSingle();
+  const provider = providerOf(user);
+  let profile: Profile | null;
+  if (error) {
+    // 인터넷이 없는 등: 이 기기에서 전에 읽은 프로필이 있으면 그것으로 로그인 상태를 보여 준다.
+    console.warn('프로필을 읽지 못했어요', error);
+    await profileCache.ready();
+    const cached = profileCache.get();
+    if (cached.userId !== user.id || !cached.profile) {
+      if (state.status === 'loading') setState({ status: 'signedOut' });
+      return;
+    }
+    profile = cached.profile;
+  } else {
+    profile = data ? { nickname: data.nickname, reminderOptIn: data.reminder_opt_in } : null;
+    await profileCache.set(() => ({ userId: user.id, profile }));
+  }
+  if (!profile) {
+    setState({ status: 'needsSignup', user, provider, suggestedName: nameFrom(user) });
+    return;
+  }
+  setState({ status: 'signedIn', user, provider, profile });
+  startSync(user.id);
+}
+
+let started = false;
+
+/** 앱을 켤 때 한 번: 저장된 로그인을 불러오고, 로그인·로그아웃을 따라간다. */
+export function startAuth() {
+  if (!supabase || started) return;
+  started = true;
+  supabase.auth.getSession().then(({ data }) => applyUser(data.session?.user ?? null));
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
+      // 콜백 안에서 Supabase를 다시 부르면 잠금이 걸릴 수 있어 한 박자 뒤에 처리한다.
+      setTimeout(() => applyUser(session?.user ?? null), 0);
+    }
+  });
+}
+
+/**
+ * Apple 로그인은 서명 팀이 있어야 빌드되는 기능(entitlement)이라 app.json에서 켠 경우에만 보인다.
+ * 켜는 방법: supabase/README.md 3번
+ */
+export const isAppleAvailable = () =>
+  Platform.OS === 'ios' && Constants.expoConfig?.ios?.usesAppleSignIn
+    ? AppleAuthentication.isAvailableAsync()
+    : Promise.resolve(false);
+
+/** 사용자가 창을 닫아 취소한 경우 */
+export class Cancelled extends Error {}
+
+export async function signInWithApple() {
+  if (!supabase) throw new Error('로그인 설정이 아직 없어요');
+  const nonce = Crypto.randomUUID();
+  const hashed = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, nonce);
+  let credential: AppleAuthentication.AppleAuthenticationCredential;
+  try {
+    credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [
+        AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+        AppleAuthentication.AppleAuthenticationScope.EMAIL,
+      ],
+      nonce: hashed,
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ERR_REQUEST_CANCELED') throw new Cancelled();
+    throw err;
+  }
+  if (!credential.identityToken) throw new Error('애플에서 로그인 정보를 받지 못했어요');
+  const name = credential.fullName;
+  appleName = [name?.familyName, name?.givenName].filter(Boolean).join('');
+  const { error } = await supabase.auth.signInWithIdToken({
+    provider: 'apple',
+    token: credential.identityToken,
+    nonce,
+  });
+  if (error) throw error;
+}
+
+/** 카카오: Supabase가 만든 카카오 로그인 페이지를 앱 안 브라우저로 열고, 돌아온 코드로 로그인한다. */
+export async function signInWithKakao() {
+  if (!supabase) throw new Error('로그인 설정이 아직 없어요');
+  const redirectTo = Linking.createURL('auth-callback');
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'kakao',
+    options: { redirectTo, skipBrowserRedirect: true },
+  });
+  if (error) throw error;
+  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+  if (result.type !== 'success') throw new Cancelled();
+  const params = Linking.parse(result.url).queryParams ?? {};
+  if (params.error) throw new Error(String(params.error_description ?? params.error));
+  const code = typeof params.code === 'string' ? params.code : '';
+  if (!code) throw new Error('카카오에서 로그인 정보를 받지 못했어요');
+  const exchanged = await supabase.auth.exchangeCodeForSession(code);
+  if (exchanged.error) throw exchanged.error;
+}
+
+/** 가입 화면에서 닉네임과 동의를 받아 가입을 마친다. */
+export async function completeSignup(profile: Profile) {
+  if (!supabase || state.status !== 'needsSignup') return;
+  const { user } = state;
+  const now = new Date().toISOString();
+  const { error } = await supabase.from('profiles').insert({
+    id: user.id,
+    nickname: profile.nickname,
+    reminder_opt_in: profile.reminderOptIn,
+    terms_version: TERMS_VERSION,
+    agreed_terms_at: now,
+    agreed_privacy_at: now,
+    agreed_health_at: now,
+  });
+  if (error) throw error;
+  appleName = '';
+  await applyUser(user);
+}
+
+export async function updateNickname(nickname: string) {
+  if (!supabase || state.status !== 'signedIn') return;
+  const { error } = await supabase.from('profiles').update({ nickname }).eq('id', state.user.id);
+  if (error) throw error;
+  const current = state;
+  const profile = { ...current.profile, nickname };
+  await profileCache.set(() => ({ userId: current.user.id, profile }));
+  setState({ ...current, profile });
+}
+
+/** 로그아웃. 기기에 저장된 내 약통은 그대로 둔다. */
+export async function signOut() {
+  stopSync();
+  appleName = '';
+  await supabase?.auth.signOut();
+  setState({ status: 'signedOut' });
+}
+
+/**
+ * 계정 삭제 (앱스토어 필수). 서버(Edge Function)가 계정과 백업을 지우고 카카오 연결 끊기·애플 토큰 철회를 한다.
+ * 애플은 철회에 필요한 일회용 코드를 받으려고 한 번 더 확인 창을 띄운다.
+ */
+export async function deleteAccount() {
+  if (!supabase || (state.status !== 'signedIn' && state.status !== 'needsSignup')) return;
+  let appleAuthorizationCode: string | undefined;
+  if (state.provider === 'apple' && Platform.OS === 'ios') {
+    try {
+      const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
+      appleAuthorizationCode = credential.authorizationCode ?? undefined;
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ERR_REQUEST_CANCELED') throw new Cancelled();
+      throw err;
+    }
+  }
+  const { error } = await supabase.functions.invoke('delete-account', { body: { appleAuthorizationCode } });
+  if (error) throw error;
+  stopSync();
+  await supabase.auth.signOut({ scope: 'local' });
+  setState({ status: 'signedOut' });
+}
+
+WebBrowser.maybeCompleteAuthSession();

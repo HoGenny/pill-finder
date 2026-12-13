@@ -4,17 +4,25 @@ import { AppState } from 'react-native';
 
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { startAuth } from '@/lib/auth';
 import { useCabinet } from '@/lib/cabinet';
 import { checkLocation } from '@/lib/location';
-import { startNotifications } from '@/lib/notifications';
+import { rescheduleAll, startNotifications } from '@/lib/notifications';
 import { registerRecallTask } from '@/lib/recall-task';
 import { checkRecalls, notifyNew } from '@/lib/recalls';
+import { setAfterPull } from '@/lib/sync';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   useEffect(() => {
     startNotifications();
     checkLocation();
+    // 다른 기기의 백업을 받아 오면 복약 알림을 다시 예약하고 회수 대상인지 맞춰 본다.
+    setAfterPull(() => {
+      rescheduleAll();
+      notifyNew();
+    });
+    startAuth();
     checkRecalls();
     registerRecallTask();
     // 앱으로 돌아올 때마다 회수 목록 확인 (12시간에 한 번만 실제로 받는다)
@@ -53,6 +61,10 @@ export default function RootLayout() {
         <Stack.Screen name="bag" options={{ title: '약봉투 등록' }} />
         <Stack.Screen name="reminder/[groupId]" options={{ title: '복약 알림' }} />
         <Stack.Screen name="interaction" options={{ title: '같이 먹어도 될까?' }} />
+        <Stack.Screen name="login" options={{ headerShown: false, presentation: 'modal', title: '로그인' }} />
+        <Stack.Screen name="signup" options={{ title: '회원가입', gestureEnabled: false }} />
+        <Stack.Screen name="terms/[doc]" options={{ title: '약관' }} />
+        <Stack.Screen name="auth-callback" options={{ headerShown: false, animation: 'none' }} />
       </Stack>
     </ThemeProvider>
   );
