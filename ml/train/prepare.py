@@ -23,7 +23,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from train.common import AIHUB_ROOT, DATA, DATASET_DIR, LABEL_DIR, SOURCE_DIR, Condition, split_conditions
+from train.common import AIHUB_ROOT, DATA, DATASET_DIR, LABEL_DIR, SOURCE_DIR, Condition, split_for_kind
 
 DEFAULT_BUNDLES = [76, 46, 38, 48]
 
@@ -132,14 +132,17 @@ def main() -> None:
     codes = sorted({r['code'] for r in found})
     label_of = {c: i for i, c in enumerate(codes)}
     info = {r['code']: r for r in found}
-    split_of = split_conditions({Condition(*r['condition'].split('|')) for r in found})
+    conditions_of: dict[str, set[str]] = {}
+    for r in found:
+        conditions_of.setdefault(r['code'], set()).add(r['condition'])
+    split_of = {code: split_for_kind(conds) for code, conds in conditions_of.items()}
 
     jobs, samples = [], []
     for r in found:
         rel = f'crops/{r["code"]}/{Path(r["file"]).stem}.jpg'
         jobs.append((sources.get(r['file']), r['bbox'], str(args.out / rel), args.size, args.margin))
         samples.append({'path': rel, 'label': label_of[r['code']], 'condition': r['condition'],
-                        'split': split_of[r['condition']]})
+                        'split': split_of[r['code']][r['condition']]})
 
     start, ok = time.time(), 0
     with ProcessPoolExecutor(args.workers) as pool:
@@ -155,7 +158,7 @@ def main() -> None:
     classes = [{'code': c, 'item_seq': info[c]['item_seq'], 'name': info[c]['name'], 'images': counts[i]}
                for i, c in enumerate(codes)]
     index = {'bundles': args.bundles, 'size': args.size, 'margin': args.margin, 'classes': classes,
-             'conditions': split_of, 'samples': samples}
+             'samples': samples}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'index.json').write_text(json.dumps(index, ensure_ascii=False))
 

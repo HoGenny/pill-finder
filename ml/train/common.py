@@ -15,12 +15,10 @@ DATASET_DIR = '166.약품식별 인공지능 개발을 위한 경구약제 이�
 LABEL_DIR = '1.Training/라벨링데이터/단일경구약제 5000종'
 SOURCE_DIR = '1.Training/원천데이터/단일경구약제 5000종'
 
-# 모든 약이 같은 18가지 조건(배경 3 × 조명 3 × 앞·뒷면 2)으로 찍혀 있다.
-# 사진을 무작위로 나누면 거의 같은 사진이 학습과 평가에 함께 들어가 점수가 부풀므로,
-# 배경·조명 조합 단위로 나눈다. 앞·뒷면마다 9개 조합 중 하나씩을 검증·평가에 떼어 두어
-# "학습 때 보지 못한 배경·조명 조합에서도 맞히는가"를 잰다.
-VAL_COMBO = 8
-TEST_COMBO = 4
+# 약마다 앞·뒷면 × 조명 3가지로 찍혀 있다 (배경은 대부분 약 하나당 1가지, 일부 약만 3가지).
+# 사진을 무작위로 나누면 거의 같은 사진이 학습과 평가에 함께 들어가 점수가 부풀므로, 약마다
+# "면 + 조명" 조합 하나를 검증으로, 다른 하나를 평가로 떼어 둔다 (앞면의 둘째 조명 → 평가, 뒷면의 셋째 조명 → 검증).
+# 그러면 모든 약이 두 면과 세 조명을 다 학습하면서도, 평가는 "그 약을 못 본 면·조명 조합"으로 하게 된다.
 
 
 @dataclass(frozen=True)
@@ -34,24 +32,19 @@ class Condition:
         return f'{self.side}|{self.background}|{self.light}'
 
 
-def split_conditions(conditions: set[Condition]) -> dict[str, str]:
-    """조건 키 → 'train' | 'val' | 'test'. 값의 이름과 상관없이 정렬 순서로 정해 늘 같게 나온다."""
-    result: dict[str, str] = {}
-    sides = sorted({c.side for c in conditions})
-    for side in sides:
-        combos = sorted((c for c in conditions if c.side == side), key=lambda c: (c.background, c.light))
-        for i, c in enumerate(combos):
-            if len(combos) >= 9 and i == TEST_COMBO:
-                result[c.key] = 'test'
-            elif len(combos) >= 9 and i == VAL_COMBO:
-                result[c.key] = 'val'
-            else:
-                result[c.key] = 'train'
-    # 조건이 적은 작은 데이터(가짜 데이터 등)에서도 세 묶음이 다 생기게 한다.
-    if 'test' not in result.values() or 'val' not in result.values():
-        keys = sorted(result)
-        result[keys[0]] = 'test'
-        result[keys[-1]] = 'val'
+def split_for_kind(conditions: set[str]) -> dict[str, str]:
+    """약 하나의 조건 키들 → 'train' | 'val' | 'test'. 값 이름과 상관없이 정렬 순서로 정해 늘 같게 나온다."""
+    parsed = [Condition(*key.split('|')) for key in conditions]
+    sides = sorted({c.side for c in parsed})
+    result = {key: 'train' for key in conditions}
+    for i, side in enumerate(sides[:2]):
+        lights = sorted({c.light for c in parsed if c.side == side})
+        if len(lights) < 2:
+            continue
+        held = lights[1] if i == 0 else lights[-1]
+        for c in parsed:
+            if c.side == side and c.light == held:
+                result[c.key] = 'test' if i == 0 else 'val'
     return result
 
 
