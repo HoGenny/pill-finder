@@ -9,8 +9,7 @@
  * - ㅗ의 짧은 획: ㅡ 위의 둥근 점 → 짧은 세로획
  * 시작 화면 이미지(splash-icon.png)는 옛 모양, 앱 아이콘은 지금 모양을 그린다 (scripts/make-logo-assets.py).
  *
- * 색은 파랑 하나로 통일한다. 흰 바탕에서는 ㅇ이 파란 점이고, 파란 바탕(아이콘·시작 화면)에서는
- * 흰 고리 안으로 바탕 파랑이 보이는 모양이다.
+ * ㅇ은 어디서나 노란 점(YELLOW)이다. 시작 애니메이션에서는 옛 모양의 흰 동그라미 속이 노랗게 차오른다.
  */
 export const MARK = {
   viewBox: { x: 7, y: 0, width: 205, height: 100 },
@@ -32,9 +31,10 @@ export const MARK = {
   /** 옛 모양의 점(ㆍ) 굵기와 ㅇ 동그라미 테 굵기 */
   oldDotStroke: 14,
   oldRingStroke: 8,
-  /** 파란 바탕에서 ㅇ 고리 굵기 (글자 획과 같다) */
-  ringStroke: 10,
 } as const;
+
+/** ㅇ 점 색 */
+export const YELLOW = '#FFC83D';
 
 export const MARK_VIEW_BOX = `${MARK.viewBox.x} ${MARK.viewBox.y} ${MARK.viewBox.width} ${MARK.viewBox.height}`;
 export const MARK_ASPECT = MARK.viewBox.width / MARK.viewBox.height;

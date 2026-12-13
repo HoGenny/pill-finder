@@ -16,7 +16,7 @@ import Animated, {
 import Svg, { Circle, G, Path } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { MARK, MARK_ASPECT, MARK_VIEW_BOX } from '@/constants/alrok-mark';
+import { MARK, MARK_ASPECT, MARK_VIEW_BOX, YELLOW } from '@/constants/alrok-mark';
 
 // 네이티브 시작 화면(app.json의 expo-splash-screen)과 같은 바탕색·로고 크기.
 // 시작 화면 이미지(splash-icon.png)는 로고의 옛 모양을 그대로 그린 것이라, 이 화면의 첫 모습과 똑같다.
@@ -35,7 +35,7 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 type Progress = SharedValue<number>;
 
-/** 0 = 옛 모양(해례본 식), 1 = 지금 모양. 모음의 점(ㆍ)이 획으로 늘어나고, ㅇ 고리가 글자 획 굵기로 단단해진다. */
+/** 0 = 옛 모양(해례본 식), 1 = 지금 모양. 모음의 점(ㆍ)이 획으로 늘어나고, ㅇ 동그라미 속이 노랗게 찬다. */
 function Mark({ aBar, oStem, dot }: { aBar: Progress; oStem: Progress; dot: Progress }) {
   const { stroke, oldDotStroke } = MARK;
   const a = MARK.aBar;
@@ -48,15 +48,20 @@ function Mark({ aBar, oStem, dot }: { aBar: Progress; oStem: Progress; dot: Prog
     d: `M${o.x} ${o.dotY + (o.y1 - o.dotY) * oStem.value} V${o.dotY + (o.y2 - o.dotY) * oStem.value}`,
     strokeWidth: oldDotStroke - (oldDotStroke - stroke) * Math.min(oStem.value, 1),
   }));
-  // 바깥 지름은 그대로 두고 테만 두꺼워진다.
-  const ringProps = useAnimatedProps(() => {
-    const width = MARK.oldRingStroke + (MARK.ringStroke - MARK.oldRingStroke) * dot.value;
-    return { r: MARK.dot.r - width / 2, strokeWidth: width };
-  });
+  // 속 빈 동그라미 위에 노란 점이 가운데서부터 커져 테까지 덮는다.
+  const fillProps = useAnimatedProps(() => ({ r: MARK.dot.r * dot.value }));
 
   return (
     <Svg width={WIDTH} height={HEIGHT} viewBox={MARK_VIEW_BOX}>
-      <AnimatedCircle cx={MARK.dot.cx} cy={MARK.dot.cy} fill="none" stroke={INK} animatedProps={ringProps} />
+      <Circle
+        cx={MARK.dot.cx}
+        cy={MARK.dot.cy}
+        r={MARK.dot.r - MARK.oldRingStroke / 2}
+        fill="none"
+        stroke={INK}
+        strokeWidth={MARK.oldRingStroke}
+      />
+      <AnimatedCircle cx={MARK.dot.cx} cy={MARK.dot.cy} fill={YELLOW} animatedProps={fillProps} />
       <G fill="none" stroke={INK} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round">
         {MARK.fixed.map((d) => (
           <Path key={d} d={d} />
@@ -70,7 +75,7 @@ function Mark({ aBar, oStem, dot }: { aBar: Progress; oStem: Progress; dot: Prog
 
 /**
  * 앱을 열 때 애니메이션: 훈민정음 해례본 식 옛 글자(속 빈 ㅇ, 점으로 찍힌 모음)가
- * 획이 늘어나며 지금의 "알록"으로 바뀌고, ㅇ 고리가 단단해지며 톡 튄 뒤 화면이 커지며 사라진다.
+ * 획이 늘어나며 지금의 "알록"으로 바뀌고, ㅇ이 노랗게 차오르며 톡 튄 뒤 화면이 커지며 사라진다.
  * 동작 줄이기를 켠 기기에서는 짧게 사라지기만 한다.
  */
 export function LaunchOverlay() {
@@ -97,7 +102,7 @@ export function LaunchOverlay() {
       const stretch = { damping: 13, stiffness: 170, mass: 0.9 };
       aBar.value = withDelay(180, withSpring(1, stretch));
       oStem.value = withDelay(320, withSpring(1, stretch));
-      dot.value = withDelay(460, withTiming(1, { duration: 300, easing: Easing.bezier(0.2, 0.8, 0.2, 1) }));
+      dot.value = withDelay(460, withTiming(1, { duration: 360, easing: Easing.bezier(0.2, 0.8, 0.2, 1) }));
       logo.value = withSequence(
         withDelay(820, withTiming(1.07, { duration: 110, easing: Easing.out(Easing.quad) })),
         withSpring(1, { damping: 10, stiffness: 260 }),
