@@ -7,12 +7,12 @@ import * as WebBrowser from 'expo-web-browser';
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
+import { TERMS_VERSION } from '@/content/legal';
 import { createStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { startSync, stopSync } from '@/lib/sync';
 
-/** 약관을 고치면 올린다. 가입할 때 동의한 판을 profiles에 남긴다. */
-export const TERMS_VERSION = '2026-12-13';
+export { TERMS_VERSION };
 
 export type Provider = 'apple' | 'kakao';
 export type Profile = { nickname: string; reminderOptIn: boolean };

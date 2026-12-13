@@ -85,6 +85,7 @@ API로 외부 AI를 부르는 대신, 공개 데이터로 알약 인식 모델�
 
 1. 모델 만들기: `cd ml && .venv/bin/python -m train.export_coreml runs/pill200_mnv3l_bgswap`
 2. `mobile/app.json`의 `ios.buildNumber`를 올립니다 (올릴 때마다 새 번호).
+   약관을 고쳤다면 `mobile/src/content/legal.ts`의 시행일을 올리고 `node mobile/scripts/make-legal-pages.mjs`로 웹 페이지(`docs/`)도 다시 만듭니다. `docs/`는 GitHub Pages로 공개해 App Store Connect의 지원 URL(`https://hogenny.github.io/pill-finder/`)과 개인정보 처리방침 URL(`…/privacy/`)로 씁니다.
 3. 아카이브 만들기: `mobile/scripts/release-ios.sh` (모델과 `.env`가 들어갔는지 확인하고 아카이브만 만듭니다)
 4. 올리기: `mobile/scripts/release-ios.sh --upload` (App Store Connect에 앱을 먼저 만들어 두어야 합니다)
 
