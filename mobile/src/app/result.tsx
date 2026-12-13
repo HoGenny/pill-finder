@@ -101,11 +101,13 @@ export default function ResultScreen() {
               ))}
             </View>
           ) : (
-            <ThemedText type="small" themeColor="textSecondary">
-              {filtering
-                ? '조건에 맞는 약이 없어요. 조건을 하나씩 풀어 보세요.'
-                : '사진을 알아보지 못했어요. 아래에서 모양·색·각인으로 찾아 주세요.'}
-            </ThemedText>
+            (filtering || uri) && (
+              <ThemedText type="small" themeColor="textSecondary">
+                {filtering
+                  ? '조건에 맞는 약이 없어요. 조건을 하나씩 풀어 보세요.'
+                  : '사진을 알아보지 못했어요. 아래에서 모양·색·각인으로 찾아 주세요.'}
+              </ThemedText>
+            )
           )}
         </View>
 
