@@ -102,13 +102,33 @@ async function applyUser(user: User | null) {
   startSync(user.id);
 }
 
+/**
+ * 저장된 로그인이 아직 유효한지 서버에 묻는다. 다른 기기에서 계정을 지웠거나
+ * 카카오 쪽에서 연결을 끊어 계정이 지워졌으면 이 기기에서도 로그아웃한다 (기기의 내 약통은 그대로).
+ * 인터넷이 없어서 실패한 경우는 그대로 둔다.
+ */
+async function checkAccountExists() {
+  if (!supabase) return;
+  const { error } = await supabase.auth.getUser();
+  if (!error) return;
+  const status = (error as { status?: number }).status;
+  if (status === 401 || status === 403 || status === 404 || error.code === 'user_not_found') {
+    stopSync();
+    await supabase.auth.signOut({ scope: 'local' });
+    setState({ status: 'signedOut' });
+  }
+}
+
 let started = false;
 
 /** 앱을 켤 때 한 번: 저장된 로그인을 불러오고, 로그인·로그아웃을 따라간다. */
 export function startAuth() {
   if (!supabase || started) return;
   started = true;
-  supabase.auth.getSession().then(({ data }) => applyUser(data.session?.user ?? null));
+  supabase.auth.getSession().then(async ({ data }) => {
+    await applyUser(data.session?.user ?? null);
+    if (data.session) await checkAccountExists();
+  });
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
       // 콜백 안에서 Supabase를 다시 부르면 잠금이 걸릴 수 있어 한 박자 뒤에 처리한다.

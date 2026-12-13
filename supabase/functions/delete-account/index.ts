@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
       }
       if (warning) warnings.push(warning);
     } catch (err) {
-      warnings.push(`${identity.provider} 처리 중 오류: ${err instanceof Error ? err.message : String(err)}`);
+      warnings.push(`${identity.provider} 처리 중 오류: ${(err as { message?: string })?.message ?? String(err)}`);
     }
   }
 

@@ -45,32 +45,45 @@ Apple 개발자 프로그램(유료) 가입이 필요합니다.
    (앱은 기기의 Apple 로그인 창으로 받은 토큰을 쓰므로 웹 로그인용 Secret Key는 없어도 됩니다.)
 5. Xcode에서 서명 팀을 고르고 다시 빌드합니다. 시뮬레이터에서는 설정 앱에 Apple 계정으로 로그인해 있어야 합니다.
 
-## 4. 계정 삭제 함수 (Edge Function)
+## 4. 계정 삭제 함수와 카카오 연결 해제 웹훅 (Edge Functions)
 
-앱스토어는 앱 안에서 계정을 지울 수 있어야 합니다. [`functions/delete-account`](functions/delete-account/index.ts)가
-카카오 연결 끊기, Apple 토큰 철회, 계정 삭제(백업은 함께 삭제)를 합니다.
+앱스토어는 앱 안에서 계정을 지울 수 있어야 하고, 카카오는 사용자가 앱 밖에서 연결을 끊은 경우도 처리하길 요구합니다.
 
-```bash
-npx supabase login
-```
-```bash
-npx supabase link --project-ref <프로젝트 ref>
-```
-```bash
-npx supabase functions deploy delete-account
-```
-
-비밀 값은 Supabase > Edge Functions > Secrets에서 넣습니다.
-
-| 이름 | 값 |
+| 함수 | 하는 일 |
 |---|---|
-| `KAKAO_ADMIN_KEY` | 카카오 앱 키의 Admin 키 |
-| `APPLE_CLIENT_ID` | 앱 번들 ID |
-| `APPLE_TEAM_ID` | Apple 개발자 Team ID |
-| `APPLE_KEY_ID` | 3번에서 만든 키의 Key ID |
-| `APPLE_PRIVATE_KEY` | `.p8` 파일 내용 전체 |
+| [`delete-account`](functions/delete-account/index.ts) | 앱의 설정 > 계정 삭제. 카카오 연결 끊기, Apple 토큰 철회, 계정 삭제 (백업은 함께 삭제) |
+| [`kakao-unlink`](functions/kakao-unlink/index.ts) | 카카오 연결 해제 웹훅. 사용자가 카카오톡 > 연결된 서비스 관리에서 연결을 끊거나 카카오계정을 탈퇴하면 카카오가 알려 주고, 그 사용자의 계정과 백업을 지웁니다 |
 
-값이 없으면 그 단계만 건너뛰고 계정은 지웁니다 (함수 로그에 경고).
+1. SQL Editor에서 [`migrations/20261213010000_kakao_unlink.sql`](migrations/20261213010000_kakao_unlink.sql)도 실행합니다 (카카오 회원번호로 계정을 찾는 함수).
+2. 함수를 배포합니다. `kakao-unlink`는 카카오가 Supabase 로그인 토큰 없이 부르므로 `--no-verify-jwt`로 배포하고, 대신 함수 안에서 어드민 키로 카카오가 보낸 요청인지 확인합니다.
+
+   ```bash
+   npx supabase login
+   ```
+   ```bash
+   npx supabase link --project-ref <프로젝트 ref>
+   ```
+   ```bash
+   npx supabase functions deploy delete-account
+   ```
+   ```bash
+   npx supabase functions deploy kakao-unlink --no-verify-jwt
+   ```
+
+3. Supabase > Edge Functions > Secrets에 비밀 값을 넣습니다.
+
+   | 이름 | 값 |
+   |---|---|
+   | `KAKAO_ADMIN_KEY` | 카카오 **앱 > 어드민 키**의 대표 어드민 키 (두 함수가 함께 씀) |
+   | `KAKAO_APP_ID` | (선택) 카카오 앱 ID. 넣으면 다른 앱 이름으로 온 웹훅을 거릅니다 |
+   | `APPLE_CLIENT_ID` | 앱 번들 ID |
+   | `APPLE_TEAM_ID` | Apple 개발자 Team ID |
+   | `APPLE_KEY_ID` | 3번에서 만든 키의 Key ID |
+   | `APPLE_PRIVATE_KEY` | `.p8` 파일 내용 전체 |
+
+   값이 없으면 그 단계만 건너뛰고 계정은 지웁니다 (함수 로그에 경고). Apple 값은 Apple 개발자 계정이 생긴 뒤에 넣어도 됩니다.
+4. 카카오 콘솔 **앱 > 웹훅 > 연결 해제 웹훅**에 `https://<프로젝트 ref>.supabase.co/functions/v1/kakao-unlink`를 등록합니다 (GET, POST 어느 쪽이든 됩니다).
+   "계정 상태 변경 웹훅"은 설정하지 않아도 됩니다.
 
 ## 5. 출시 전에
 
