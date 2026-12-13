@@ -45,6 +45,7 @@ def read_labels(label_zip: Path) -> list[dict]:
                 'item_seq': str(image.get('item_seq') or ''),
                 'name': image.get('dl_name') or '',
                 'bbox': data['annotations'][0]['bbox'],
+                'image_size': (image.get('width') or 976, image.get('height') or 1280),
                 'condition': Condition(image['drug_dir'], image['back_color'], image['light_color']).key,
             })
     return rows
@@ -81,6 +82,23 @@ def _open(location: tuple[str, str]) -> Image.Image:
     return Image.open(member)
 
 
+def crop_window(bbox: list, width: int, height: int, margin: float) -> tuple[int, int, int]:
+    """알약 상자를 가운데 두는 정사각형 (left, top, side). 사진 밖으로 나가면 안쪽으로 민다."""
+    x, y, w, h = bbox
+    side = min(max(w, h) * margin, width, height)
+    left = min(max(x + w / 2 - side / 2, 0), width - side)
+    top = min(max(y + h / 2 - side / 2, 0), height - side)
+    return round(left), round(top), round(side)
+
+
+def box_in_crop(bbox: list, window: tuple[int, int, int], size: int) -> list[float]:
+    """자른 사진(size px) 안에서 알약 상자 [x0, y0, x1, y1]. 배경 바꾸기에서 알약 자리를 정하는 데 쓴다."""
+    x, y, w, h = bbox
+    left, top, side = window
+    k = size / side
+    return [round((x - left) * k, 1), round((y - top) * k, 1), round((x + w - left) * k, 1), round((y + h - top) * k, 1)]
+
+
 def crop_one(job: tuple) -> bool:
     location, bbox, out_path, size, margin = job
     out = Path(out_path)
@@ -90,12 +108,8 @@ def crop_one(job: tuple) -> bool:
         image = _open(location).convert('RGB')
     except Exception:
         return False
-    x, y, w, h = bbox
-    side = min(max(w, h) * margin, image.width, image.height)
-    cx, cy = x + w / 2, y + h / 2
-    left = min(max(cx - side / 2, 0), image.width - side)
-    top = min(max(cy - side / 2, 0), image.height - side)
-    crop = image.crop((round(left), round(top), round(left + side), round(top + side)))
+    left, top, side = crop_window(bbox, image.width, image.height, margin)
+    crop = image.crop((left, top, left + side, top + side))
     crop = crop.resize((size, size), Image.Resampling.BICUBIC)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix('.tmp')
@@ -141,8 +155,9 @@ def main() -> None:
     for r in found:
         rel = f'crops/{r["code"]}/{Path(r["file"]).stem}.jpg'
         jobs.append((sources.get(r['file']), r['bbox'], str(args.out / rel), args.size, args.margin))
+        window = crop_window(r['bbox'], *r['image_size'], args.margin)
         samples.append({'path': rel, 'label': label_of[r['code']], 'condition': r['condition'],
-                        'split': split_of[r['code']][r['condition']]})
+                        'split': split_of[r['code']][r['condition']], 'box': box_in_crop(r['bbox'], window, args.size)})
 
     start, ok = time.time(), 0
     with ProcessPoolExecutor(args.workers) as pool:

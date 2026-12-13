@@ -36,6 +36,8 @@ def main() -> None:
     parser.add_argument('--weight-decay', type=float, default=0.05)
     parser.add_argument('--size', type=int, default=224)
     parser.add_argument('--workers', type=int, default=6)
+    parser.add_argument('--swap-background', type=float, default=0.8,
+                        help='학습 사진의 알약 바깥을 무작위 배경으로 바꿀 확률 (0이면 끔)')
     parser.add_argument('--limit-per-class', type=int, help='약 하나당 학습 사진 수 제한 (빠른 확인용)')
     parser.add_argument('--no-pretrained', action='store_true', help='사전학습 가중치 없이 (오프라인 확인용)')
     parser.add_argument('--device', default='auto')
@@ -49,7 +51,8 @@ def main() -> None:
     run_dir = RUNS / (args.run or f'{datetime.now():%Y%m%d-%H%M}_{args.model}')
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    train_set = PillCrops(args.data, 'train', train_transform(args.size), args.limit_per_class, args.seed)
+    train_set = PillCrops(args.data, 'train', train_transform(args.size), args.limit_per_class, args.seed,
+                          args.swap_background)
     val_set = PillCrops(args.data, 'val', eval_transform(args.size))
     test_set = PillCrops(args.data, 'test', eval_transform(args.size))
     num_classes = len(train_set.classes)
