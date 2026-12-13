@@ -1,0 +1,5 @@
+# 알약 인식 모델 학습 (ml/train). 설치: uv venv ml/.venv && uv pip install -p ml/.venv -r ml/requirements.txt
+torch>=2.9
+torchvision>=0.24
+pillow>=11
+numpy>=2
