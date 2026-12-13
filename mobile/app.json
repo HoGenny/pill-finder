@@ -10,11 +10,21 @@
     "ios": {
       "icon": "./assets/alrok.icon",
       "bundleIdentifier": "com.hogenny.alrok",
+      "buildNumber": "1",
       "appleTeamId": "3MLQ95NQCZ",
-      "usesAppleSignIn": true
+      "usesAppleSignIn": true,
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "ko",
+        "CFBundleAllowMixedLocalizations": true
+      }
     },
     "android": {
       "package": "com.hogenny.alrok",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#1B64DA",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
