@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
@@ -7,18 +7,25 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
 // 첫 실행 소개 화면의 그림 3장 (디자인 캔버스 Onboarding-1·2·3).
-// 시안 크기(가로 342) 그대로 그리고, 화면에 남은 자리에 맞춰 통째로 줄이거나 늘린다.
+// 세 장 모두 시안 크기(342 × 340) 그대로 그리고, 화면에 남은 자리에 맞춰 통째로 줄이거나 늘린다.
 const W = 342;
+const H = 340;
+export const ART_SIZE = { width: W, height: H };
 
-/** 시안 크기(W × height)로 그린 그림을 남은 자리에 맞게 비율 그대로 키우거나 줄인다. */
-function Scene({ height, children }: { height: number; children: ReactNode }) {
+/** 여러 장의 그림을 같은 크기로 맞출 때 쓰는 공통 배율. 없으면 각자 남은 자리에 맞춘다. */
+export const ArtScale = createContext<number | null>(null);
+
+/** 시안 크기(W × H)로 그린 그림을 비율 그대로 키우거나 줄인다. */
+function Scene({ children }: { children: ReactNode }) {
+  const shared = useContext(ArtScale);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
-  const scale = box ? Math.min(box.w / W, box.h / height) : 0;
+  const height = H;
+  const scale = shared ?? (box ? Math.min(box.w / W, box.h / H) : 0);
   return (
     <View
       style={styles.sceneBox}
       onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-      {box && scale > 0 && (
+      {scale > 0 && (
         <View style={{ width: W * scale, height: height * scale }}>
           <View style={{ width: W, height, transform: [{ scale }], transformOrigin: 'top left' }}>{children}</View>
         </View>
@@ -35,8 +42,8 @@ function Corner({ style }: { style: ViewStyle }) {
 export function SearchArt() {
   const theme = useTheme();
   return (
-    <Scene height={340}>
-      <View style={[styles.card, { height: 340, backgroundColor: '#1B64DA' }]}>
+    <Scene>
+      <View style={[styles.card, { height: H, backgroundColor: '#1B64DA' }]}>
         <Corner style={{ left: 44, top: 40, borderLeftWidth: 4, borderTopWidth: 4, borderTopLeftRadius: 14 }} />
         <Corner style={{ right: 44, top: 40, borderRightWidth: 4, borderTopWidth: 4, borderTopRightRadius: 14 }} />
         <Corner style={{ left: 44, top: 176, borderLeftWidth: 4, borderBottomWidth: 4, borderBottomLeftRadius: 14 }} />
@@ -85,8 +92,8 @@ export function BagArt() {
     <View key="c" style={[styles.rowPill, { borderWidth: 0, backgroundColor: '#FF8A3D' }]} />,
   ];
   return (
-    <Scene height={340}>
-      <View style={[styles.card, { height: 340, backgroundColor: dark ? theme.accentSoft : '#DCE8FD' }]}>
+    <Scene>
+      <View style={[styles.card, { height: H, backgroundColor: dark ? theme.accentSoft : '#DCE8FD' }]}>
         <View style={[styles.receipt, { backgroundColor: paper }]}>
           <View style={[styles.receiptHead, { backgroundColor: '#1B64DA' }]} />
           <View style={[styles.line, { width: '80%', height: 8, backgroundColor: ink }]} />
@@ -124,25 +131,26 @@ export function PharmacyArt() {
   const road = dark ? '#3A3F47' : '#FFFFFF';
   const block = dark ? '#2E333B' : '#D5DCE5';
   return (
-    <Scene height={300}>
-      <View style={[styles.card, { height: 300, backgroundColor: dark ? '#22262C' : '#E4E9EF' }]}>
-        <View style={[styles.abs, { left: -20, right: -20, top: 96, height: 22, backgroundColor: road }]} />
+    <Scene>
+      <View style={[styles.card, { height: H, backgroundColor: dark ? '#22262C' : '#E4E9EF' }]}>
+        <View style={[styles.abs, { left: -20, right: -20, top: 116, height: 22, backgroundColor: road }]} />
         <View style={[styles.abs, { left: 118, top: -20, bottom: -20, width: 22, backgroundColor: road }]} />
         <View
           style={[
             styles.abs,
-            { left: -40, right: -40, top: 214, height: 16, backgroundColor: road, transform: [{ rotate: '-9deg' }] },
+            { left: -40, right: -40, top: 234, height: 16, backgroundColor: road, transform: [{ rotate: '-9deg' }] },
           ]}
         />
-        <View style={[styles.block, { left: 22, top: 22, width: 78, height: 56, backgroundColor: block }]} />
-        <View style={[styles.block, { left: 160, top: 20, width: 110, height: 58, backgroundColor: block }]} />
+        <View style={[styles.block, { left: 22, top: 42, width: 78, height: 56, backgroundColor: block }]} />
+        <View style={[styles.block, { left: 160, top: 40, width: 110, height: 58, backgroundColor: block }]} />
         <View
           style={[
             styles.block,
-            { right: -10, top: 136, width: 90, height: 50, backgroundColor: dark ? '#1B2A44' : '#C9DDF7' },
+            { right: -10, top: 156, width: 90, height: 50, backgroundColor: dark ? '#1B2A44' : '#C9DDF7' },
           ]}
         />
-        <View style={[styles.block, { left: 24, top: 138, width: 76, height: 48, backgroundColor: block }]} />
+        <View style={[styles.block, { left: 24, top: 158, width: 76, height: 48, backgroundColor: block }]} />
+        <View style={[styles.block, { left: 168, top: 282, width: 120, height: 48, backgroundColor: block }]} />
         <View style={styles.meHalo}>
           <View style={styles.me} />
         </View>
@@ -311,7 +319,7 @@ const styles = StyleSheet.create({
   meHalo: {
     position: 'absolute',
     left: 52,
-    top: 224,
+    top: 244,
     width: 36,
     height: 36,
     borderRadius: 18,
@@ -330,12 +338,12 @@ const styles = StyleSheet.create({
   pin: {
     position: 'absolute',
     left: 176,
-    top: 92,
+    top: 112,
   },
   place: {
     position: 'absolute',
     left: 150,
-    top: 180,
+    top: 200,
     height: 40,
     paddingHorizontal: 14,
     borderRadius: 14,

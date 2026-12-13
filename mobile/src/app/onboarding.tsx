@@ -13,10 +13,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { AlrokLogo } from '@/components/alrok-logo';
 import { Icon } from '@/components/icon';
 import { LoginButtons } from '@/components/login-buttons';
-import { BagArt, PharmacyArt, SearchArt } from '@/components/onboarding-art';
+import { ART_SIZE, ArtScale, BagArt, PharmacyArt, SearchArt } from '@/components/onboarding-art';
 import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -27,6 +26,8 @@ import { onboarding } from '@/lib/onboarding';
 // 3장이 위쪽 막대와 함께 저절로 넘어가고, 옆으로 밀거나 화면 왼쪽·오른쪽 가장자리를 눌러 넘길 수도 있다.
 // 아래에는 로그인 버튼이 계속 붙어 있다.
 const PAGE_MS = 5000;
+// 마지막 장의 안내 상자(높이 약 42)와 그 위아래 여백이 차지할 자리
+const NOTE_SPACE = 72;
 
 const PAGES: { title: string; body: string; art: ReactNode }[] = [
   { title: '사진 한 장으로\n이 약이 뭔지 찾아요', body: '낱알을 찍으면 후보 5개를 보여 드려요.', art: <SearchArt /> },
@@ -57,6 +58,13 @@ export default function OnboardingScreen() {
   // 같은 장을 처음부터 다시 채울 때 올린다 (첫 장에서 왼쪽을 누르면).
   const [round, setRound] = useState(0);
   const progress = useSharedValue(0);
+  // 장마다 그림이 들어갈 자리. 가장 좁은 장에 맞춘 배율 하나로 세 그림을 같은 크기로 그린다.
+  const [artBoxes, setArtBoxes] = useState<Record<number, { w: number; h: number }>>({});
+  const boxes = Object.values(artBoxes);
+  const artScale =
+    boxes.length === PAGES.length
+      ? Math.min(...boxes.map((b) => Math.min(b.w / ART_SIZE.width, b.h / ART_SIZE.height)))
+      : null;
   const last = PAGES.length - 1;
 
   // 이 화면이 닫히면(둘러보기, 로그인) 다시 보여 주지 않는다.
@@ -108,9 +116,6 @@ export default function OnboardingScreen() {
           <Bar key={i} index={i} page={page} progress={progress} />
         ))}
       </View>
-      <View style={[styles.inset, styles.brand]}>
-        <AlrokLogo height={24} />
-      </View>
 
       <ScrollView
         ref={scroll}
@@ -124,24 +129,46 @@ export default function OnboardingScreen() {
             key={item.title}
             accessible={false}
             onPress={(e) => tap(e.nativeEvent.pageX)}
-            style={[styles.page, { width }]}>
+            style={[styles.page, { width }, i === last && styles.lastPage]}>
             <View style={styles.inset}>
               <ThemedText style={styles.title}>{item.title}</ThemedText>
               <ThemedText themeColor="textSecondary" style={styles.body}>
                 {item.body}
               </ThemedText>
             </View>
-            <View style={[styles.art, styles.inset]}>{item.art}</View>
-            {i === last && (
-              <View style={[styles.inset, styles.noteWrap]}>
-                <View style={[styles.note, { backgroundColor: theme.backgroundElement }]}>
-                  <Icon name="shield" size={18} color={theme.accent} strokeWidth={2} />
-                  <ThemedText style={styles.noteText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
-                    결과는 참고용이에요. 복용 전 약사와 상담하세요.
-                  </ThemedText>
-                </View>
+            <View style={[styles.art, styles.inset]}>
+              <View
+                style={styles.artBox}
+                onLayout={(e) => {
+                  const { width: w, height } = e.nativeEvent.layout;
+                  // 마지막 장은 그림 아래에 안내 상자 자리를 남긴다.
+                  const h = i === last ? height - NOTE_SPACE : height;
+                  setArtBoxes((all) => (all[i]?.w === w && all[i]?.h === h ? all : { ...all, [i]: { w, h } }));
+                }}>
+                {i === last ? (
+                  <>
+                    <View style={artScale ? { height: ART_SIZE.height * artScale } : styles.artBox}>
+                      <ArtScale.Provider value={artScale}>{item.art}</ArtScale.Provider>
+                    </View>
+                    {/* 그림과 로그인 버튼 사이 한가운데 (위아래 여백이 같게) */}
+                    <View style={styles.noteSlot}>
+                      <View style={[styles.note, { backgroundColor: theme.backgroundElement }]}>
+                        <Icon name="shield" size={18} color={theme.accent} strokeWidth={2} />
+                        <ThemedText
+                          style={styles.noteText}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.85}>
+                          결과는 참고용이에요. 복용 전 약사와 상담하세요.
+                        </ThemedText>
+                      </View>
+                    </View>
+                  </>
+                ) : (
+                  <ArtScale.Provider value={artScale}>{item.art}</ArtScale.Provider>
+                )}
               </View>
-            )}
+            </View>
           </Pressable>
         ))}
       </ScrollView>
@@ -181,12 +208,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   page: {
-    paddingTop: 14,
+    paddingTop: 32,
     paddingBottom: 20,
   },
-  brand: {
-    marginTop: 20,
-    alignItems: 'flex-start',
+  // 안내 상자가 버튼 바로 위까지 쓰므로 아래 여백 없이 (여백은 상자 위아래로 똑같이 나뉜다)
+  lastPage: {
+    paddingBottom: 0,
   },
   title: {
     fontSize: 28,
@@ -203,8 +230,12 @@ const styles = StyleSheet.create({
     flex: 1,
     marginTop: 28,
   },
-  noteWrap: {
-    marginTop: 12,
+  artBox: {
+    flex: 1,
+  },
+  noteSlot: {
+    flex: 1,
+    justifyContent: 'center',
   },
   note: {
     paddingVertical: 12,
