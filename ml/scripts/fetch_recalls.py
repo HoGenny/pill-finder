@@ -21,6 +21,7 @@ import importlib.util
 import json
 import sys
 import time
+import urllib.error
 import urllib.parse
 from pathlib import Path
 
@@ -100,6 +101,11 @@ def main() -> None:
         items = fetch_all(pill_info.load_service_key())
     except RuntimeError as err:
         sys.exit(str(err))
+    except urllib.error.HTTPError as err:
+        sys.exit(f"식약처 API가 HTTP {err.code} ({err.reason})로 거절했습니다.")
+    except (urllib.error.URLError, TimeoutError) as err:
+        reason = getattr(err, "reason", err)
+        sys.exit(f"식약처 API에 연결하지 못했습니다: {reason}")
     if len(items) < MIN_EXPECTED:
         sys.exit(f"회수 목록이 {len(items)}건뿐이라 올리지 않습니다 (API 이상 의심).")
 
