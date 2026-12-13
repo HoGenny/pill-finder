@@ -24,6 +24,7 @@ import argparse
 import datetime as dt
 import importlib.util
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -151,6 +152,30 @@ def hours(item: dict) -> str:
     return ",".join(days)
 
 
+# 한약국(한약사가 여는 약국)은 뺀다. API에 약국 종류가 없어 이름으로 가린다.
+# "행복한약국", "대한약국"처럼 '…한 약국'으로 읽히는 이름이 훨씬 많으므로, 확실한 경우만 뺀다.
+HERBAL_WORDS = ("경희", "원광", "동의", "보감", "허준", "본초", "인삼", "약초", "신농", "약손", "한림", "옻", "자연", "들뫼풀")
+NOT_HERBAL = ("시원",)  # "시원한 약국"
+
+
+def is_herbal(name: str) -> bool:
+    """한약국으로 보이는 이름인지. 애매하면 일반 약국으로 둔다."""
+    name = " ".join(name.split())
+    if re.search(r"한약방|한방|한약약국", name):  # "경희한방한약국", "분당경희한약약국"
+        return True
+    if re.search(r"(^|\s)한약국", name):  # "한약국", "정담 한약국"
+        return True
+    m = re.search(r"([가-힣A-Za-z0-9]+)한약국", name)
+    if not m or m.group(1) in NOT_HERBAL:
+        return False
+    word = m.group(1)
+    if word.endswith("한"):  # "청호한한약국"
+        return True
+    if len(word) >= 2 and word[-1] in "당원":  # "동인당한약국", "혜민원한약국"
+        return True
+    return any(w in word for w in HERBAL_WORDS)  # "경희행복한약국", "동의보감한약국"
+
+
 def to_app_row(item: dict) -> list | None:
     """[이름, 주소, 전화, 위도×1e5, 경도×1e5, 영업시간]. 좌표가 없거나 국내가 아니면 None."""
     try:
@@ -164,7 +189,8 @@ def to_app_row(item: dict) -> list | None:
 
 
 def build(items: list[dict]) -> None:
-    rows = [r for r in (to_app_row(i) for i in items) if r]
+    herbal = [i for i in items if is_herbal(i.get("dutyName", ""))]
+    rows = [r for r in (to_app_row(i) for i in items if not is_herbal(i.get("dutyName", ""))) if r]
     holidays = json.loads(HOLIDAYS_RAW.read_text(encoding="utf-8")) if HOLIDAYS_RAW.exists() else []
     data = {
         "source": f"국립중앙의료원 전국 약국 정보 ({dt.date.today().isoformat()} 기준)",
@@ -173,7 +199,10 @@ def build(items: list[dict]) -> None:
     }
     APP_OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     size = APP_OUT.stat().st_size / 1024 / 1024
-    print(f"앱 데이터: {APP_OUT.relative_to(ROOT)} ({len(rows)}곳, 좌표 없는 {len(items) - len(rows)}곳 제외, {size:.1f}MB)")
+    print(
+        f"앱 데이터: {APP_OUT.relative_to(ROOT)} ({len(rows)}곳, 한약국 {len(herbal)}곳"
+        f"·좌표 없는 {len(items) - len(herbal) - len(rows)}곳 제외, {size:.1f}MB)"
+    )
 
 
 def main() -> None:

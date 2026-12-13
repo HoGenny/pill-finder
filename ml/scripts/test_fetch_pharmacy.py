@@ -51,4 +51,10 @@ HOLIDAYS = """<response><header><resultCode>00</resultCode></header><body><items
 </items></body></response>"""
 assert fetch.parse_holidays(HOLIDAYS) == ["2026-12-25"]
 
+# 6) 한약국은 확실한 이름만 뺀다
+for name in ["경희당한약국", "동의보감한약국", "정담 한약국", "한약국", "청호한한약국", "분당경희한약약국", "경희한방한약국", "혜민원한약국"]:
+    assert fetch.is_herbal(name), name
+for name in ["행복한약국", "건강한약국", "대한약국", "편한약국", "시원한약국", "새한약국", "온누리약국", "365강남역약국"]:
+    assert not fetch.is_herbal(name), name
+
 print("ok")
