@@ -1,17 +1,34 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import { useEffect } from 'react';
+import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, useRootNavigationState } from 'expo-router';
+import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { LaunchOverlay } from '@/components/launch-overlay';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { startAuth } from '@/lib/auth';
+import { startAuth, useAuth } from '@/lib/auth';
 import { useCabinet } from '@/lib/cabinet';
 import { checkLocation } from '@/lib/location';
+import { onboarding } from '@/lib/onboarding';
 import { rescheduleAll, startNotifications } from '@/lib/notifications';
 import { registerRecallTask } from '@/lib/recall-task';
 import { checkRecalls, notifyNew } from '@/lib/recalls';
 import { setAfterPull } from '@/lib/sync';
+
+/** 처음 실행이고 로그인하지 않았으면 소개 화면을 띄운다. 이미 로그인한 기기(업데이트 등)는 본 것으로 친다. */
+function useOnboarding() {
+  const auth = useAuth();
+  const navReady = !!useRootNavigationState()?.key;
+  const checked = useRef(false);
+  useEffect(() => {
+    if (checked.current || !navReady || auth.status === 'loading') return;
+    checked.current = true;
+    onboarding.ready().then(() => {
+      if (onboarding.seen()) return;
+      if (auth.status === 'signedIn' || auth.status === 'needsSignup') onboarding.finish();
+      else router.push('/onboarding');
+    });
+  }, [navReady, auth.status]);
+}
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -34,6 +51,7 @@ export default function RootLayout() {
   }, []);
   // 약을 새로 등록하면 이미 받아 둔 회수 목록과 바로 맞춰 본다.
   const groups = useCabinet();
+  useOnboarding();
   useEffect(() => {
     notifyNew();
   }, [groups]);
@@ -62,6 +80,10 @@ export default function RootLayout() {
         <Stack.Screen name="bag" options={{ title: '약봉투 등록' }} />
         <Stack.Screen name="reminder/[groupId]" options={{ title: '복약 알림' }} />
         <Stack.Screen name="interaction" options={{ title: '같이 먹어도 될까?' }} />
+        <Stack.Screen
+          name="onboarding"
+          options={{ headerShown: false, presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
+        />
         <Stack.Screen name="login" options={{ headerShown: false, presentation: 'modal', title: '로그인' }} />
         <Stack.Screen name="signup" options={{ title: '회원가입', gestureEnabled: false }} />
         <Stack.Screen name="terms/[doc]" options={{ title: '약관' }} />

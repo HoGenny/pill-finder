@@ -1,0 +1,207 @@
+import { router } from 'expo-router';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import { Icon } from '@/components/icon';
+import { LoginButtons } from '@/components/login-buttons';
+import { BagArt, PharmacyArt, SearchArt } from '@/components/onboarding-art';
+import { ThemedText } from '@/components/themed-text';
+import { MaxContentWidth } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/lib/auth';
+import { onboarding } from '@/lib/onboarding';
+
+// 처음 실행했을 때 한 번 보여 주는 소개 화면 (디자인 캔버스 Onboarding-1·2·3).
+// 3장이 위쪽 막대와 함께 저절로 넘어가고, 옆으로 밀어서 넘길 수도 있다. 아래에는 로그인 버튼이 계속 붙어 있다.
+const PAGE_MS = 5000;
+
+const PAGES: { title: string; body: string; art: ReactNode }[] = [
+  { title: '사진 한 장으로\n이 약이 뭔지 찾아요', body: '낱알을 찍으면 후보 5개를 보여 드려요.', art: <SearchArt /> },
+  { title: '약봉투를 찍으면\n내 약통에 정리돼요', body: '복약 알림과 병용금기 확인까지 한 번에', art: <BagArt /> },
+  { title: '지금 문 연 약국도\n바로 찾아요', body: '영업 중인 가장 가까운 약국을 알려 드려요.', art: <PharmacyArt /> },
+];
+
+function Bar({ index, page, progress }: { index: number; page: number; progress: SharedValue<number> }) {
+  const theme = useTheme();
+  const fill = useAnimatedStyle(() => ({
+    width: `${(index < page ? 1 : index === page ? progress.value : 0) * 100}%`,
+  }));
+  return (
+    <View style={[styles.bar, { backgroundColor: theme.toggleOff }]}>
+      <Animated.View style={[styles.barFill, { backgroundColor: theme.accent }, fill]} />
+    </View>
+  );
+}
+
+export default function OnboardingScreen() {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const auth = useAuth();
+  const reduceMotion = useReducedMotion();
+  const scroll = useRef<ScrollViewInstance>(null);
+  const [page, setPage] = useState(0);
+  const progress = useSharedValue(0);
+  const last = PAGES.length - 1;
+
+  // 이 화면이 닫히면(둘러보기, 로그인) 다시 보여 주지 않는다.
+  useEffect(() => () => void onboarding.finish(), []);
+
+  // 여기서 로그인하면: 처음이면 가입 화면으로, 이미 가입했으면 닫는다.
+  useEffect(() => {
+    if (auth.status === 'needsSignup') router.replace('/signup');
+    else if (auth.status === 'signedIn' && router.canGoBack()) router.back();
+  }, [auth.status]);
+
+  function goTo(next: number) {
+    scroll.current?.scrollTo({ x: next * width, animated: true });
+    setPage(next);
+  }
+
+  // 지금 장의 막대를 채우고, 다 차면 다음 장으로. 움직임 줄이기를 켜 두면 저절로 넘기지 않는다.
+  useEffect(() => {
+    if (reduceMotion) {
+      progress.value = 1;
+      return;
+    }
+    progress.value = 0;
+    progress.value = withTiming(1, { duration: PAGE_MS, easing: Easing.linear }, (finished) => {
+      if (finished && page < last) scheduleOnRN(goTo, page + 1);
+    });
+    return () => cancelAnimation(progress);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, reduceMotion]);
+
+  return (
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top + 12 }]}>
+      <View
+        style={[styles.bars, styles.inset]}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel={`${PAGES.length}장 중 ${page + 1}장`}>
+        {PAGES.map((_, i) => (
+          <Bar key={i} index={i} page={page} progress={progress} />
+        ))}
+      </View>
+
+      <ScrollView
+        ref={scroll}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        style={styles.pager}
+        onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}>
+        {PAGES.map((item, i) => (
+          <View key={item.title} style={[styles.page, { width }]}>
+            <View style={styles.inset}>
+              <ThemedText style={[styles.eyebrow, { color: theme.accent }]}>알록</ThemedText>
+              <ThemedText style={styles.title}>{item.title}</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.body}>
+                {item.body}
+              </ThemedText>
+            </View>
+            <View style={[styles.art, styles.inset]}>{item.art}</View>
+            {i === last && (
+              <View style={[styles.inset, styles.noteWrap]}>
+                <View style={[styles.note, { backgroundColor: theme.backgroundElement }]}>
+                  <Icon name="shield" size={20} color={theme.accent} strokeWidth={2} />
+                  <ThemedText style={styles.noteText}>
+                    결과는 참고용이에요. 복용 전에는 약사·의사에게 확인하세요.
+                  </ThemedText>
+                </View>
+              </View>
+            )}
+          </View>
+        ))}
+      </ScrollView>
+
+      <View style={[styles.inset, { paddingBottom: insets.bottom + 12 }]}>
+        <LoginButtons onSkip={() => router.back()} />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  inset: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
+  },
+  bars: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  bar: {
+    flex: 1,
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  barFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  pager: {
+    flex: 1,
+  },
+  page: {
+    paddingTop: 14,
+    paddingBottom: 20,
+  },
+  eyebrow: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: 700,
+    textAlign: 'center',
+  },
+  title: {
+    marginTop: 8,
+    fontSize: 28,
+    lineHeight: 36,
+    fontWeight: 800,
+    letterSpacing: -0.8,
+    textAlign: 'center',
+  },
+  body: {
+    marginTop: 10,
+    fontSize: 15,
+    lineHeight: 23,
+    textAlign: 'center',
+  },
+  art: {
+    flex: 1,
+    marginTop: 28,
+  },
+  noteWrap: {
+    marginTop: 12,
+  },
+  note: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  noteText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+});
