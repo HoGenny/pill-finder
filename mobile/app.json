@@ -9,9 +9,12 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/alrok.icon",
-      "bundleIdentifier": "com.anonymous.pill-finder"
+      "bundleIdentifier": "com.hogenny.alrok",
+      "appleTeamId": "3MLQ95NQCZ",
+      "usesAppleSignIn": true
     },
     "android": {
+      "package": "com.hogenny.alrok",
       "adaptiveIcon": {
         "backgroundColor": "#1B64DA",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

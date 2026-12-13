@@ -35,8 +35,8 @@
 
 Apple 개발자 프로그램(유료) 가입이 필요합니다.
 
-1. 앱 번들 ID를 정해 `mobile/app.json`의 `ios.bundleIdentifier`를 바꿉니다. (지금은 `com.anonymous.pill-finder`)
-   같은 파일의 `ios`에 `"usesAppleSignIn": true`를 추가합니다. 이 값이 있어야 앱에 Apple 로그인 버튼이 보이고 빌드에 Apple 로그인 기능이 들어갑니다.
+1. 앱 번들 ID는 `com.hogenny.alrok`입니다 (`mobile/app.json`의 `ios.bundleIdentifier`, 안드로이드 `package`도 같음).
+   카카오 로그인은 Supabase를 거치는 웹 로그인이라 카카오 콘솔에 번들 ID를 등록할 필요는 없습니다. 같은 파일의 `ios`에 `"usesAppleSignIn": true`를 추가합니다. 이 값이 있어야 앱에 Apple 로그인 버튼이 보이고 빌드에 Apple 로그인 기능이 들어갑니다.
    없으면 서명 팀 없이도 시뮬레이터용으로 빌드됩니다 (`mobile/plugins/with-apple-sign-in-switch.js`).
 2. Apple Developer > Certificates, Identifiers & Profiles > Identifiers에서 그 번들 ID로 App ID를 만들고 **Sign in with Apple**을 켭니다.
 3. Keys에서 **Sign in with Apple**을 켠 키를 만들어 `.p8` 파일을 받습니다 (한 번만 받을 수 있음). Key ID와 Team ID를 적어 둡니다.
