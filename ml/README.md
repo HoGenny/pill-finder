@@ -56,3 +56,4 @@ AI Hub 경구약제 이미지는 한국지능정보사회진흥원(NIA)의 이�
 | `python3 ml/scripts/fetch_recalls.py` | 회수·판매중지 목록 받기 (`ml/data/recalls.json`). 앱이 받는 파일은 Actions가 `data` 브랜치에 올림 |
 | `python3 -I ml/scripts/test_fetch_recalls.py` | 회수 목록 변환 테스트 (네트워크 없이) |
 | `python3 -I ml/scripts/test_fetch_pharmacy.py` | 약국 응답 변환 테스트 (네트워크 불필요) |
+| `python3 ml/scripts/aihub_inventory.py` | 받아 둔 AI Hub 라벨 zip을 훑어 사진 묶음별 약 종류·사진 수를 셈 (약 10초). 결과는 `ml/data/aihub_inventory.json` |
