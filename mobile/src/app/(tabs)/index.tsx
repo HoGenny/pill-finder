@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'rea
 
 import { Icon, type IconName } from '@/components/icon';
 import { Notice } from '@/components/notice';
+import { AlrokLogo } from '@/components/alrok-logo';
 import { TabScreen } from '@/components/tab-screen';
 import { TodayCard } from '@/components/today-card';
 import { ThemedText } from '@/components/themed-text';
@@ -102,8 +103,7 @@ export default function HomeScreen() {
 
   return (
     <TabScreen
-      eyebrow="알록"
-      title="이 약, 뭐지?"
+      logo={<AlrokLogo />}
       action={
         <Pressable
           accessibilityRole="button"

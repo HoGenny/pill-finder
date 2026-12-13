@@ -2,6 +2,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
+import { LaunchOverlay } from '@/components/launch-overlay';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { startAuth } from '@/lib/auth';
@@ -66,6 +67,7 @@ export default function RootLayout() {
         <Stack.Screen name="terms/[doc]" options={{ title: '약관' }} />
         <Stack.Screen name="auth-callback" options={{ headerShown: false, animation: 'none' }} />
       </Stack>
+      <LaunchOverlay />
     </ThemeProvider>
   );
 }
