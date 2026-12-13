@@ -1,36 +1,36 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
- */
-
 import '@/global.css';
 
 import { Platform } from 'react-native';
 
+// 홈 화면 시안(알약 찾기 홈 화면 시안 · 홈)의 색. 라이트가 기준이고 다크는 같은 역할로 맞췄다.
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-    border: '#D9DADF',
-    accent: '#1F7AE0',
-    onAccent: '#ffffff',
+    text: '#191F28',
+    background: '#F2F4F6',
+    backgroundElement: '#FFFFFF',
+    backgroundSelected: '#E5E8EB',
+    textSecondary: '#4E5968',
+    border: '#E5E8EB',
+    accent: '#1B64DA',
+    accentSoft: '#E8F0FE',
+    onAccent: '#FFFFFF',
     warningBackground: '#FFF4E0',
     warningText: '#7A4B00',
+    shadow: 'rgba(25, 31, 40, 0.10)',
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
-    border: '#3A3D42',
-    accent: '#4D9BF0',
-    onAccent: '#ffffff',
+    text: '#F2F4F6',
+    background: '#101215',
+    backgroundElement: '#1E2126',
+    backgroundSelected: '#2B2F36',
+    textSecondary: '#A9B1BC',
+    border: '#30343B',
+    accent: '#3D7FEA',
+    accentSoft: '#1B2A44',
+    onAccent: '#FFFFFF',
     warningBackground: '#3A2C12',
     warningText: '#F5C97A',
+    shadow: 'rgba(0, 0, 0, 0.45)',
   },
 } as const;
 
