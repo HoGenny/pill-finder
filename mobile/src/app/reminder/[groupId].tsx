@@ -96,7 +96,7 @@ function ReminderForm({ group, saved }: { group: MedGroup; saved?: Reminder }) {
     if (!granted) {
       showMessage(
         '알림이 꺼져 있어요',
-        '설정은 저장했어요. 설정 앱 > 알약 찾기 > 알림에서 알림을 허용하면 시간에 맞춰 알려 드려요.',
+        '설정은 저장했어요. 설정 앱 > 알록 > 알림에서 알림을 허용하면 시간에 맞춰 알려 드려요.',
       );
     }
     router.back();

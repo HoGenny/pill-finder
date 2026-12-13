@@ -214,7 +214,7 @@ export default function SettingsScreen() {
       </Group>
 
       <ThemedText themeColor="textSecondary" style={styles.notice}>
-        알약 찾기의 결과는 참고용이에요. 약을 먹기 전에는 반드시 약사나 의사에게 확인하세요.
+        알록의 결과는 참고용이에요. 약을 먹기 전에는 반드시 약사나 의사에게 확인하세요.
       </ThemedText>
 
       {(signedIn || auth.status === 'needsSignup') && (

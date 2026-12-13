@@ -102,7 +102,7 @@ export default function HomeScreen() {
 
   return (
     <TabScreen
-      eyebrow="알약 찾기"
+      eyebrow="알록"
       title="이 약, 뭐지?"
       action={
         <Pressable
