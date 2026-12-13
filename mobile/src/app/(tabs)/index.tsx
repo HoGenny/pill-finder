@@ -129,7 +129,7 @@ export default function HomeScreen() {
           icon="receipt"
           title="약봉투 찍어 등록"
           caption="내 약통에 자동 정리"
-          onPress={() => comingSoon('약봉투 등록')}
+          onPress={() => router.push('/bag')}
         />
         <Tile
           icon="shield"

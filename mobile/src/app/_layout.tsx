@@ -27,6 +27,7 @@ export default function RootLayout() {
         <Stack.Screen name="result" options={{ title: '인식 결과' }} />
         <Stack.Screen name="pill/[id]" options={{ title: '약 정보' }} />
         <Stack.Screen name="settings" options={{ title: '설정' }} />
+        <Stack.Screen name="bag" options={{ title: '약봉투 등록' }} />
       </Stack>
     </ThemeProvider>
   );

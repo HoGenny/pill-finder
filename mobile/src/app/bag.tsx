@@ -1,0 +1,398 @@
+import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { recognizeText, textRecognitionAvailable } from '../../modules/text-recognizer';
+import { Button } from '@/components/button';
+import { MedEditor } from '@/components/med-editor';
+import { Notice } from '@/components/notice';
+import { ThemedText } from '@/components/themed-text';
+import { MaxContentWidth } from '@/constants/theme';
+import { pills } from '@/data/pills';
+import { useTheme } from '@/hooks/use-theme';
+import { buildIndex, describeDosage, joinRows, parseBag, type PillIndex } from '@/lib/bag-parser';
+import { addGroup, newId, shortName, type Med } from '@/lib/cabinet';
+import { showMessage } from '@/lib/photo';
+
+type Phase = 'pick' | 'reading' | 'review';
+type Row = Med & { checked: boolean };
+
+let index: PillIndex | null = null;
+function pillIndex() {
+  index ??= buildIndex(pills);
+  return index;
+}
+
+/** 시안의 약봉투 그림: 파란 제목 줄과 회색 글줄. */
+function BagIllustration() {
+  const theme = useTheme();
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.illoBox, { backgroundColor: theme.background }]}>
+      <View style={[styles.bag, { borderColor: theme.border, backgroundColor: theme.backgroundElement }]}>
+        <View style={[styles.bagLine, { width: 16, height: 5, backgroundColor: theme.accent }]} />
+        {[undefined, undefined, 18, undefined].map((width, i) => (
+          <View key={i} style={[styles.bagLine, { width, backgroundColor: theme.border }]} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function Checkbox({ checked }: { checked: boolean }) {
+  const theme = useTheme();
+  return (
+    <View
+      style={[
+        styles.checkbox,
+        checked ? { backgroundColor: theme.accent, borderColor: theme.accent } : { borderColor: theme.textSecondary },
+      ]}>
+      {checked && <ThemedText style={[styles.checkMark, { color: theme.onAccent }]}>✓</ThemedText>}
+    </View>
+  );
+}
+
+export default function BagScreen() {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const [phase, setPhase] = useState<Phase>('pick');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [foundCount, setFoundCount] = useState(0);
+  const [editing, setEditing] = useState<Row | 'new' | null>(null);
+
+  const read = async (uri: string) => {
+    setPhase('reading');
+    try {
+      const boxes = await recognizeText(uri);
+      const found = parseBag(joinRows(boxes), pillIndex());
+      setRows(found.map((m) => ({ ...m, id: newId(), checked: true })));
+      setFoundCount(found.length);
+    } catch {
+      setRows([]);
+      setFoundCount(0);
+      showMessage('사진을 읽지 못했어요', '다시 찍거나 약을 직접 추가해 주세요.');
+    }
+    setPhase('review');
+  };
+
+  const pick = async (from: 'camera' | 'library') => {
+    const options: ImagePicker.ImagePickerOptions = { mediaTypes: 'images', quality: 1 };
+    if (from === 'camera') {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        showMessage('카메라 권한이 필요해요', '설정에서 카메라 접근을 허용하면 약봉투를 찍을 수 있어요.');
+        return;
+      }
+    }
+    const result =
+      from === 'camera'
+        ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
+    if (!result.canceled) read(result.assets[0].uri);
+  };
+
+  const startManual = () => {
+    setRows([]);
+    setFoundCount(0);
+    setPhase('review');
+    setEditing('new');
+  };
+
+  const saveEdit = (med: Med) => {
+    if (editing === 'new') setRows((r) => [...r, { ...med, id: newId(), checked: true }]);
+    else setRows((r) => r.map((row) => (row.id === med.id ? { ...med, checked: row.checked } : row)));
+    setEditing(null);
+  };
+
+  const checked = rows.filter((r) => r.checked);
+
+  const register = async () => {
+    await addGroup(
+      checked.map(({ checked: _, ...med }) => med),
+      foundCount > 0 ? 'bag' : 'manual',
+    );
+    router.dismissTo('/cabinet');
+  };
+
+  const confirmRetake = () =>
+    rows.length === 0
+      ? setPhase('pick')
+      : Alert.alert('다시 찍을까요?', '지금 목록은 지워져요.', [
+          { text: '취소', style: 'cancel' },
+          { text: '다시 찍기', style: 'destructive', onPress: () => setPhase('pick') },
+        ]);
+
+  return (
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.content, phase === 'review' && { paddingBottom: insets.bottom + 100 }]}>
+        {phase === 'pick' && (
+          <>
+            <View style={[styles.card, styles.summary, { backgroundColor: theme.backgroundElement }]}>
+              <BagIllustration />
+              <View style={styles.summaryText}>
+                <ThemedText style={styles.summaryTitle}>약봉투를 찍어 주세요</ThemedText>
+                <ThemedText themeColor="textSecondary" style={styles.caption}>
+                  약 이름과 먹는 법이 적힌 앞면 전체가 보이게 찍으면, 약을 찾아 내 약통에 정리해 드려요.
+                </ThemedText>
+              </View>
+            </View>
+            {textRecognitionAvailable ? (
+              <View style={styles.actions}>
+                <Button label="카메라로 찍기" onPress={() => pick('camera')} />
+                <Button label="앨범에서 고르기" variant="secondary" onPress={() => pick('library')} />
+                <Button label="사진 없이 직접 입력할게요" variant="plain" onPress={startManual} />
+              </View>
+            ) : (
+              <>
+                <Notice>이 버전에서는 사진 속 글자를 읽을 수 없어요. 약 이름을 검색해서 직접 추가해 주세요.</Notice>
+                <Button label="약 직접 추가" onPress={startManual} />
+              </>
+            )}
+          </>
+        )}
+
+        {phase === 'reading' && (
+          <View style={[styles.card, styles.reading, { backgroundColor: theme.backgroundElement }]}>
+            <ActivityIndicator color={theme.accent} />
+            <ThemedText themeColor="textSecondary">약봉투를 읽는 중이에요</ThemedText>
+          </View>
+        )}
+
+        {phase === 'review' && (
+          <>
+            <View style={[styles.card, styles.summary, { backgroundColor: theme.backgroundElement }]}>
+              <BagIllustration />
+              <View style={styles.summaryText}>
+                <ThemedText style={styles.summaryTitle}>
+                  {foundCount > 0
+                    ? `약봉투에서 ${foundCount}개를 찾았어요`
+                    : rows.length > 0
+                      ? '직접 추가한 약'
+                      : '약 이름을 찾지 못했어요'}
+                </ThemedText>
+                <ThemedText themeColor="textSecondary" style={styles.caption}>
+                  {foundCount > 0
+                    ? '잘못 읽은 곳이 있으면 눌러서 고쳐 주세요'
+                    : rows.length > 0
+                      ? '등록할 약을 확인해 주세요'
+                      : '다시 찍거나 약을 직접 추가해 주세요'}
+                </ThemedText>
+              </View>
+            </View>
+
+            <View style={[styles.card, styles.list, { backgroundColor: theme.backgroundElement }]}>
+              {rows.map((row) => (
+                <View key={row.id} style={[styles.row, { borderColor: theme.border }]}>
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: row.checked }}
+                    onPress={() => setRows((r) => r.map((x) => (x.id === row.id ? { ...x, checked: !x.checked } : x)))}
+                    style={styles.rowMain}>
+                    <Checkbox checked={row.checked} />
+                    <View style={styles.rowText}>
+                      <ThemedText style={styles.rowName}>{shortName(row.name)}</ThemedText>
+                      <ThemedText themeColor="textSecondary" style={styles.caption}>
+                        {describeDosage(row)}
+                      </ThemedText>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${shortName(row.name)} 수정`}
+                    onPress={() => setEditing(row)}
+                    style={styles.editButton}>
+                    <ThemedText style={[styles.editLabel, { color: theme.accent }]}>수정</ThemedText>
+                  </Pressable>
+                </View>
+              ))}
+              <Pressable accessibilityRole="button" onPress={() => setEditing('new')} style={styles.addRow}>
+                <ThemedText style={[styles.addLabel, { color: theme.accent }]}>+ 약 직접 추가</ThemedText>
+              </Pressable>
+            </View>
+
+            <View style={styles.footer}>
+              <ThemedText themeColor="textSecondary" style={styles.caption}>
+                사진은 저장하지 않고, 읽은 내용만 이 기기에 저장해요.
+              </ThemedText>
+              {textRecognitionAvailable && (
+                <Pressable accessibilityRole="button" onPress={confirmRetake} hitSlop={8}>
+                  <ThemedText style={[styles.caption, { color: theme.accent, fontWeight: 700 }]}>다시 찍기</ThemedText>
+                </Pressable>
+              )}
+            </View>
+          </>
+        )}
+      </ScrollView>
+
+      {phase === 'review' && (
+        <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+          <Button
+            label={checked.length > 0 ? `내 약통에 등록 (${checked.length}개)` : '내 약통에 등록'}
+            disabled={checked.length === 0}
+            onPress={register}
+          />
+        </View>
+      )}
+
+      <MedEditor
+        visible={editing !== null}
+        med={editing === 'new' ? null : editing}
+        onClose={() => setEditing(null)}
+        onSave={saveEdit}
+        onDelete={
+          editing && editing !== 'new'
+            ? () => {
+                setRows((r) => r.filter((x) => x.id !== editing.id));
+                setEditing(null);
+              }
+            : undefined
+        }
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  content: {
+    padding: 20,
+    gap: 12,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+  },
+  card: {
+    borderRadius: 24,
+  },
+  summary: {
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  summaryText: {
+    flex: 1,
+    gap: 2,
+  },
+  summaryTitle: {
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: 700,
+    letterSpacing: -0.3,
+  },
+  caption: {
+    fontSize: 12.5,
+    lineHeight: 19,
+    fontWeight: 500,
+  },
+  illoBox: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bag: {
+    width: 38,
+    height: 48,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    borderRadius: 5,
+    borderWidth: 1,
+    gap: 5,
+  },
+  bagLine: {
+    height: 3,
+    borderRadius: 2,
+  },
+  actions: {
+    gap: 12,
+  },
+  reading: {
+    padding: 32,
+    alignItems: 'center',
+    gap: 12,
+  },
+  list: {
+    paddingLeft: 16,
+    paddingRight: 8,
+    paddingVertical: 4,
+  },
+  row: {
+    minHeight: 68,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  rowMain: {
+    flex: 1,
+    minHeight: 68,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  rowText: {
+    flex: 1,
+    gap: 1,
+  },
+  rowName: {
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: 700,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkMark: {
+    fontSize: 14,
+    lineHeight: 16,
+    fontWeight: 800,
+  },
+  editButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editLabel: {
+    fontSize: 13,
+    fontWeight: 700,
+  },
+  addRow: {
+    minHeight: 52,
+    justifyContent: 'center',
+  },
+  addLabel: {
+    fontSize: 15,
+    fontWeight: 700,
+  },
+  footer: {
+    paddingHorizontal: 4,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  bottom: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    bottom: 0,
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+  },
+});

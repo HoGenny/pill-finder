@@ -1,0 +1,207 @@
+/**
+ * 약봉투 사진에서 읽은 글자로 약 이름과 먹는 법을 찾는다.
+ *
+ * 약봉투는 보통 표 모양이다: 약 이름 | 1회 투약량 | 1일 투여횟수 | 총 투약일수.
+ * 글자 인식은 표의 칸을 따로따로 돌려주기 때문에, 먼저 같은 높이에 있는 칸을 한 줄로 이어 붙인 뒤
+ * 줄마다 식약처 데이터의 약 이름이 들어 있는지 찾는다.
+ */
+
+/** 글자 인식 결과 한 칸. 위치는 사진 크기를 1로 둔 비율이고 왼쪽 위가 원점이다. slope는 글줄의 기울기. */
+export type TextBox = { text: string; x: number; y: number; width: number; height: number; slope?: number };
+
+export type NamedPill = { id: string; name: string };
+
+export type FoundMed = {
+  pillId: string;
+  name: string;
+  /** 1회에 먹는 양. 예: "1정", "0.5정" */
+  dose?: string;
+  /** 하루에 먹는 횟수 */
+  perDay?: number;
+  /** 며칠 치인지 */
+  days?: number;
+  /** 예: "식후 30분" */
+  timing?: string;
+};
+
+/** 사진 전체의 기울기: 긴 글줄들의 기울기 중앙값. 짧은 칸("1", "3")은 기울기가 부정확해서 뺀다. */
+function estimateSkew(boxes: TextBox[]): number {
+  const slopes = boxes
+    .filter((b) => b.slope !== undefined && b.width >= 0.15 && Math.abs(b.slope) < 0.3)
+    .map((b) => b.slope!)
+    .sort((a, b) => a - b);
+  return slopes.length ? slopes[Math.floor(slopes.length / 2)] : 0;
+}
+
+/**
+ * 같은 높이에 있는 칸끼리 묶어 왼쪽부터 이어 붙인다.
+ * 사진이 기울면 오른쪽 칸이 위나 아래로 밀리므로, 기울기만큼 되돌린 높이로 비교한다.
+ */
+export function joinRows(boxes: TextBox[]): string[] {
+  const skew = estimateSkew(boxes);
+  const level = (b: TextBox) => b.y + b.height / 2 - skew * (b.x + b.width / 2);
+  const sorted = [...boxes].sort((a, b) => level(a) - level(b));
+  const rows: TextBox[][] = [];
+  for (const box of sorted) {
+    const row = rows.find((r) => {
+      const first = r[0];
+      return Math.abs(level(first) - level(box)) < Math.min(first.height, box.height) * 0.6;
+    });
+    if (row) row.push(box);
+    else rows.push([box]);
+  }
+  return rows.map((row) =>
+    row
+      .sort((a, b) => a.x - b.x)
+      .map((b) => b.text.trim())
+      .join(' '),
+  );
+}
+
+/** 밀리그램 표기를 mg로 맞추고 영문은 소문자로 바꾼다. 띄어쓰기는 그대로 둔다. */
+function unifyUnits(text: string): string {
+  return text
+    .replace(/밀리그(램|람)/g, 'mg')
+    .replace(/마이크로그(램|람)/g, 'μg')
+    .toLowerCase();
+}
+
+/** 이름 비교용 키: 괄호 속 성분명과 띄어쓰기를 지운다. */
+export function nameKey(name: string): string {
+  return unifyUnits(name.replace(/\(.*?\)/g, '')).replace(/[\s·.,-]/g, '');
+}
+
+const MIN_KEY_LENGTH = 3;
+
+/** 약 이름 찾기용 색인. 데이터가 2만 5천 개라 한 번만 만든다. */
+export function buildIndex(pills: NamedPill[]) {
+  const byKey = new Map<string, NamedPill>();
+  for (const pill of pills) {
+    const key = nameKey(pill.name);
+    if (key.length < MIN_KEY_LENGTH) continue;
+    // 이름이 같은 약이 여럿이면 처음 것을 쓴다. 사용자가 수정 화면에서 바꿀 수 있다.
+    if (!byKey.has(key)) byKey.set(key, pill);
+  }
+  // 긴 이름부터 맞춰 봐야 "타이레놀정500mg"이 "타이레놀정"보다 먼저 잡힌다.
+  const keys = [...byKey.keys()].sort((a, b) => b.length - a.length);
+  return { byKey, keys };
+}
+
+export type PillIndex = ReturnType<typeof buildIndex>;
+
+/** 띄어쓰기를 뺀 문자열과, 그 글자가 원래 문자열 몇 번째였는지 표를 함께 만든다. */
+function compact(text: string): { compacted: string; origin: number[] } {
+  let compacted = '';
+  const origin: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (/[\s·.,-]/.test(text[i])) continue;
+    compacted += text[i];
+    origin.push(i);
+  }
+  return { compacted, origin };
+}
+
+type NameMatch = { pill: NamedPill; rest: string };
+
+/** 한 줄에서 약 이름을 찾고, 이름을 뺀 나머지 글자(먹는 법이 적힌 칸)를 돌려준다. */
+function matchName(line: string, index: PillIndex): NameMatch | null {
+  const text = unifyUnits(line);
+  const { compacted, origin } = compact(text);
+  if (compacted.length < MIN_KEY_LENGTH) return null;
+
+  // 1) 줄 안에 데이터의 약 이름이 통째로 들어 있는 경우
+  for (const key of index.keys) {
+    const at = compacted.indexOf(key);
+    if (at < 0) continue;
+    const start = origin[at];
+    const end = origin[at + key.length - 1] + 1;
+    return { pill: index.byKey.get(key)!, rest: text.slice(0, start) + ' ' + text.slice(end) };
+  }
+
+  // 2) 약봉투에 함량 없이 "우루사정"처럼만 적힌 경우: 그 이름으로 시작하는 약 중 가장 짧은 것
+  const head = compacted.match(/^[^\d\s]*?[가-힣a-z]+(정|캡슐|환)/);
+  if (head && head[0].length >= MIN_KEY_LENGTH) {
+    const prefix = head[0];
+    let best: string | undefined;
+    for (const key of index.keys) {
+      if (key.startsWith(prefix) && (!best || key.length < best.length)) best = key;
+    }
+    if (best) {
+      const end = origin[prefix.length - 1] + 1;
+      return { pill: index.byKey.get(best)!, rest: text.slice(end) };
+    }
+  }
+  return null;
+}
+
+const TIMING = /(식전|식후|식간|취침\s*전|공복)\s*(\d+\s*분)?/;
+
+function parseTiming(text: string): string | undefined {
+  const m = text.match(TIMING);
+  if (!m) return undefined;
+  return m[2] ? `${m[1].replace(/\s/g, ' ')} ${m[2].replace(/\s/g, '')}` : m[1];
+}
+
+function parseDosage(rest: string): Pick<FoundMed, 'dose' | 'perDay' | 'days' | 'timing'> {
+  const result: Pick<FoundMed, 'dose' | 'perDay' | 'days' | 'timing'> = {};
+  const dose = rest.match(/1\s*회\s*(\d+(?:\.\d+)?|½|1\/2)\s*(정|캡슐|알|포)?/);
+  if (dose) result.dose = `${dose[1] === '½' || dose[1] === '1/2' ? '0.5' : dose[1]}${dose[2] ?? '정'}`;
+  const perDay = rest.match(/(?:1\s*일|하루)\s*(\d)\s*(?:회|번)/);
+  if (perDay) result.perDay = Number(perDay[1]);
+  const days = rest.match(/(\d+)\s*일\s*분|총\s*(\d+)\s*일/);
+  if (days) result.days = Number(days[1] ?? days[2]);
+  result.timing = parseTiming(rest);
+
+  // 표 칸만 숫자로 남은 경우: "1 3 3" → 1회 1정, 하루 3번, 3일
+  if (!dose && !perDay && !days) {
+    const nums = (rest.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+    if (nums.length >= 3) {
+      const [d, p, t] = nums;
+      if (d > 0 && d <= 4 && Number.isInteger(p) && p >= 1 && p <= 6 && Number.isInteger(t) && t >= 1 && t <= 180) {
+        result.dose = `${d}정`;
+        result.perDay = p;
+        result.days = t;
+      }
+    }
+  }
+  return result;
+}
+
+/** 글자 인식 결과 전체에서 약 목록을 만든다. 같은 약이 두 번 나오면 한 번만 넣는다. */
+export function parseBag(lines: string[], index: PillIndex): FoundMed[] {
+  const whole = lines.join(' ');
+  const daysAll = whole.match(/(\d+)\s*일\s*분/);
+  const perDayAll = whole.match(/(?:1\s*일|하루)\s*(\d)\s*(?:회|번)/);
+  const shared = {
+    days: daysAll ? Number(daysAll[1]) : undefined,
+    perDay: perDayAll ? Number(perDayAll[1]) : undefined,
+    timing: parseTiming(whole),
+  };
+
+  const found: FoundMed[] = [];
+  for (const line of lines) {
+    const match = matchName(line, index);
+    if (!match || found.some((m) => m.pillId === match.pill.id)) continue;
+    const dosage = parseDosage(match.rest);
+    found.push({
+      pillId: match.pill.id,
+      name: match.pill.name,
+      ...dosage,
+      perDay: dosage.perDay ?? shared.perDay,
+      days: dosage.days ?? shared.days,
+      timing: dosage.timing ?? shared.timing,
+    });
+  }
+  return found;
+}
+
+/** "1회 1정 · 하루 3번 · 식후 30분 · 3일분" */
+export function describeDosage(med: Omit<FoundMed, 'pillId' | 'name'>, withDays = true): string {
+  const parts = [
+    med.dose && `1회 ${med.dose}`,
+    med.perDay && `하루 ${med.perDay}번`,
+    med.timing,
+    withDays && med.days && `${med.days}일분`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '먹는 법을 입력해 주세요';
+}

@@ -41,3 +41,7 @@ example
 # generated native folders
 /ios
 /android
+
+# 네이티브 폴더는 app.json과 modules/에서 매번 다시 만든다 (expo prebuild)
+/ios
+/android
