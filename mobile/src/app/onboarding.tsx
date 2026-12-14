@@ -26,8 +26,11 @@ import { onboarding } from '@/lib/onboarding';
 // 3장이 위쪽 막대와 함께 저절로 넘어가고, 옆으로 밀거나 화면 왼쪽·오른쪽 가장자리를 눌러 넘길 수도 있다.
 // 아래에는 로그인 버튼이 계속 붙어 있다.
 const PAGE_MS = 5000;
-// 마지막 장의 안내 상자(높이 약 42)와 그 위아래 여백이 차지할 자리
-const NOTE_SPACE = 72;
+// 마지막 장의 안내 상자(위아래 안쪽 여백 24 + 글줄)와 그 위아래 여백(30)이 차지할 자리. 기본 글자 크기에서 72.
+const NOTE_LINE = 18;
+function noteSpace(lines: number, fontScale: number): number {
+  return 30 + 24 + Math.ceil(lines * NOTE_LINE * fontScale);
+}
 
 const PAGES: { title: string; body: string; art: ReactNode }[] = [
   {
@@ -54,7 +57,7 @@ function Bar({ index, page, progress }: { index: number; page: number; progress:
 export default function OnboardingScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const auth = useAuth();
   const reduceMotion = useReducedMotion();
   const scroll = useRef<ScrollViewInstance>(null);
@@ -64,12 +67,18 @@ export default function OnboardingScreen() {
   const progress = useSharedValue(0);
   // 장마다 그림이 들어갈 자리. 가장 좁은 장에 맞춘 배율 하나로 세 그림을 같은 크기로 그린다.
   const [artBoxes, setArtBoxes] = useState<Record<number, { w: number; h: number }>>({});
-  const boxes = Object.values(artBoxes);
+  const last = PAGES.length - 1;
+  // 글자를 키우면 안내 문구가 두세 줄로 내려가므로 그만큼 자리를 더 남긴다. 기본 크기에서는 한 줄(넘치면 살짝 작게).
+  const noteLines = fontScale <= 1 ? 1 : fontScale <= 1.6 ? 2 : 3;
+  const boxes = Object.entries(artBoxes).map(([i, b]) =>
+    // 마지막 장은 그림 아래에 안내 상자 자리를 남긴다.
+    // 아주 큰 글자에서는 남는 자리가 없을 수 있어 0 밑으로 내려가지 않게 한다 (음수 배율이면 높이가 음수가 된다).
+    Number(i) === last ? { w: b.w, h: Math.max(0, b.h - noteSpace(noteLines, fontScale)) } : b,
+  );
   const artScale =
     boxes.length === PAGES.length
       ? Math.min(...boxes.map((b) => Math.min(b.w / ART_SIZE.width, b.h / ART_SIZE.height)))
       : null;
-  const last = PAGES.length - 1;
 
   // 이 화면이 닫히면(둘러보기, 로그인) 다시 보여 주지 않는다.
   useEffect(() => () => void onboarding.finish(), []);
@@ -144,9 +153,7 @@ export default function OnboardingScreen() {
               <View
                 style={styles.artBox}
                 onLayout={(e) => {
-                  const { width: w, height } = e.nativeEvent.layout;
-                  // 마지막 장은 그림 아래에 안내 상자 자리를 남긴다.
-                  const h = i === last ? height - NOTE_SPACE : height;
+                  const { width: w, height: h } = e.nativeEvent.layout;
                   setArtBoxes((all) => (all[i]?.w === w && all[i]?.h === h ? all : { ...all, [i]: { w, h } }));
                 }}>
                 {i === last ? (
@@ -160,7 +167,7 @@ export default function OnboardingScreen() {
                         <Icon name="shield" size={18} color={theme.accent} strokeWidth={2} />
                         <ThemedText
                           style={styles.noteText}
-                          numberOfLines={1}
+                          numberOfLines={noteLines}
                           adjustsFontSizeToFit
                           minimumFontScale={0.85}>
                           결과는 참고용이에요. 복용 전 약사와 상담하세요.

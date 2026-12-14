@@ -1,6 +1,10 @@
 // 계정 삭제 (앱 설정 > 계정 삭제). 앱스토어는 앱 안에서 계정을 지울 수 있어야 한다.
 // 1) 카카오 연결 끊기  2) 애플 토큰 철회  3) Supabase 계정 삭제 (profiles·user_data는 cascade로 함께 삭제)
 //
+// 가입을 마치지 않고 그만둔 경우에도 앱이 부른다 (body.onlyIfNoProfile: true).
+// 동의 없이 로그인 정보(카카오 닉네임·이메일·사진)를 남기지 않으려는 것이라, 이때는 가입을 마친 계정이면
+// (그사이 다른 기기에서 가입을 마쳤으면) 아무것도 지우지 않고 409로 답한다.
+//
 // 배포: supabase functions deploy delete-account
 // 비밀 값 (Supabase 대시보드 > Edge Functions > Secrets, 또는 supabase secrets set):
 //   KAKAO_ADMIN_KEY     카카오 디벨로퍼스 > 앱 > 앱 키 > Admin 키
@@ -86,8 +90,24 @@ Deno.serve(async (req) => {
   if (error || !data.user) return json({ error: '로그인이 필요해요' }, 401);
   const user = data.user;
 
-  const { appleAuthorizationCode } = (await req.json().catch(() => ({}))) as { appleAuthorizationCode?: string };
+  const { appleAuthorizationCode, onlyIfNoProfile } = (await req.json().catch(() => ({}))) as {
+    appleAuthorizationCode?: string;
+    onlyIfNoProfile?: boolean;
+  };
   const warnings: string[] = [];
+  const admin = createClient(url, env('SUPABASE_SERVICE_ROLE_KEY'));
+
+  if (onlyIfNoProfile === true) {
+    // 가입을 그만둔 경우: 가입을 마친 계정이나 백업이 있는 계정은 지우지 않는다 (연결 끊기·철회도 하지 않는다).
+    const [profile, backup] = await Promise.all([
+      admin.from('profiles').select('id').eq('id', user.id).maybeSingle(),
+      admin.from('user_data').select('user_id').eq('user_id', user.id).limit(1),
+    ]);
+    if (profile.error || backup.error) {
+      return json({ error: (profile.error ?? backup.error)?.message ?? '가입 여부를 확인하지 못했어요' }, 500);
+    }
+    if (profile.data || (backup.data?.length ?? 0) > 0) return json({ error: '가입을 마친 계정이에요' }, 409);
+  }
 
   for (const identity of user.identities ?? []) {
     try {
@@ -105,7 +125,6 @@ Deno.serve(async (req) => {
     }
   }
 
-  const admin = createClient(url, env('SUPABASE_SERVICE_ROLE_KEY'));
   const deleted = await admin.auth.admin.deleteUser(user.id);
   if (deleted.error) return json({ error: deleted.error.message, warnings }, 500);
 

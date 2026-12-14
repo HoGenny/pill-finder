@@ -13,6 +13,8 @@ export type MedGroup = {
   createdAt: string;
   source: 'bag' | 'manual';
   meds: Med[];
+  /** 마지막으로 약을 바꾼 때. 두 기기에서 같은 묶음을 바꿨으면 더 나중 것을 쓴다. 예전 저장본에는 없다. */
+  updatedAt?: string;
 };
 
 const store = createStore<MedGroup[]>('cabinet.v1', []);
@@ -35,7 +37,8 @@ export async function addGroup(meds: Med[], source: MedGroup['source']): Promise
 
 /** 묶음 안의 약들을 한꺼번에 바꾼다 (먹는 법 한 번에 정하기 등). */
 export function updateGroupMeds(id: string, update: (meds: Med[]) => Med[]) {
-  return store.set((groups) => groups.map((g) => (g.id === id ? { ...g, meds: update(g.meds) } : g)));
+  const updatedAt = new Date().toISOString();
+  return store.set((groups) => groups.map((g) => (g.id === id ? { ...g, meds: update(g.meds), updatedAt } : g)));
 }
 
 export function removeGroup(id: string) {

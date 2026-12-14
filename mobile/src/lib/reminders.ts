@@ -35,6 +35,8 @@ export type Reminder = {
   sound: boolean;
   /** 먹었다고 누르지 않으면 10분 뒤 한 번 더 묻기 */
   followUp: boolean;
+  /** 마지막으로 바꾼 때. 두 기기에서 같은 알림을 바꿨으면 더 나중 것을 쓴다. 예전 저장본에는 없다. */
+  updatedAt?: string;
 };
 
 export const FOLLOW_UP_MINUTES = 10;
@@ -105,7 +107,10 @@ export async function saveReminder(reminder: Reminder) {
   const isNew = !store.get().reminders.some((r) => r.groupId === reminder.groupId);
   await store.set((s) => ({
     ...s,
-    reminders: [...s.reminders.filter((r) => r.groupId !== reminder.groupId), reminder],
+    reminders: [
+      ...s.reminders.filter((r) => r.groupId !== reminder.groupId),
+      { ...reminder, updatedAt: new Date().toISOString() },
+    ],
   }));
   await logEvent('reminder', isNew ? '복약 알림을 만들었어요' : '복약 알림을 바꿨어요');
 }

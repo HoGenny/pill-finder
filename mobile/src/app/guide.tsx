@@ -846,16 +846,19 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 4,
   },
+  // 높이 대신 최소 높이: 기본 글자 크기에서는 26·20 그대로, 글자를 키우면 늘어난다.
   tag: {
     alignSelf: 'flex-start',
-    height: 26,
+    minHeight: 26,
     paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 8,
     justifyContent: 'center',
   },
   tagSmall: {
-    height: 20,
+    minHeight: 20,
     paddingHorizontal: 6,
+    paddingVertical: 2,
     borderRadius: 6,
   },
   tagText: {

@@ -102,9 +102,54 @@ export function rescheduleAll(): Promise<void> {
   return queued;
 }
 
-/** 예약한 알림 내용이 같은지 보려고 data에 함께 넣어 두는 값 */
-const signature = (n: PlannedNotification) =>
-  JSON.stringify([n.at.getTime(), n.title, n.body, n.sound, n.dose?.groupIds ?? []]);
+/**
+ * 울릴 때를 기기 시간대의 날짜·시각으로 나눈다 (월은 1부터). 시간대를 넣지 않아서 iOS가 그때그때 기기 시간대로 맞춘다:
+ * 서울에서 아침 8시로 잡은 알림이 미국에 가서도 그곳 아침 8시에 울린다 (정해진 한 순간으로 잡으면 오후 3시에 울린다).
+ */
+const wallClock = (at: Date) => ({
+  year: at.getFullYear(),
+  month: at.getMonth() + 1,
+  day: at.getDate(),
+  hour: at.getHours(),
+  minute: at.getMinutes(),
+});
+
+/**
+ * 예약한 알림 내용이 같은지 보려고 data에 함께 넣어 두는 값. 맨 앞 'cal'은 날짜·시각으로 잡은 알림이라는 표시라서,
+ * 예전 버전이 정해진 순간(DATE)으로 잡아 둔 알림은 값이 달라 한 번 새로 잡힌다.
+ * 잡을 때의 시간대도 넣는다: iOS가 날짜·시각을 잡을 때의 시간대에 묶어 두더라도, 시간대가 바뀌면 앱을 열 때 새로 잡힌다.
+ */
+const signature = (n: PlannedNotification, zone: string) => {
+  const c = wallClock(n.at);
+  return JSON.stringify([
+    'cal',
+    c.year,
+    c.month,
+    c.day,
+    c.hour,
+    c.minute,
+    n.title,
+    n.body,
+    n.sound,
+    n.dose?.groupIds ?? [],
+    zone,
+  ]);
+};
+
+/**
+ * 기기 시간대 ("Asia/Seoul|-540"). 이름을 못 읽거나 앱을 다시 켜야 바뀌는 경우에 대비해 지금의 UTC 차이도 함께 본다
+ * (서머타임이 바뀌는 날에도 한 번 다시 맞춘다).
+ */
+function currentTimeZone(): string {
+  let name = '';
+  try {
+    name = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+  } catch {}
+  return `${name}|${new Date().getTimezoneOffset()}`;
+}
+
+/** 마지막으로 예약을 맞출 때의 시간대. 바뀌었으면 refreshSchedule이 1분 안이어도 다시 맞춘다. */
+let plannedTimeZone = '';
 
 /** 이 앱이 잡은 복약 알림인지. 예전 버전은 무작위 id로 잡아서 분류(category)로도 알아본다. */
 const isOurs = (request: Notifications.NotificationRequest) =>
@@ -117,10 +162,11 @@ const isOurs = (request: Notifications.NotificationRequest) =>
 async function scheduleOnce() {
   if (!supported) return;
   await Promise.all([reminderStore.ready(), cabinet.ready()]);
+  const timeZone = currentTimeZone();
   const status = statusOf(await Notifications.getPermissionsAsync());
   setPermission(status);
   const planned = status === 'granted' ? planNotifications(reminderStore.get(), cabinet.get(), new Date()) : [];
-  const wanted = new Map(planned.map((n) => [n.id, signature(n)]));
+  const wanted = new Map(planned.map((n) => [n.id, signature(n, timeZone)]));
 
   const existing = (await Notifications.getAllScheduledNotificationsAsync()).filter(isOurs);
   const have = new Map(existing.map((r) => [r.identifier, r.content.data?.sig]));
@@ -152,20 +198,32 @@ async function scheduleOnce() {
               ...(n.dose && { day: n.dose.day, slot: n.dose.slot, groupIds: n.dose.groupIds }),
             },
           },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: n.at },
+          // 날짜·시각(CALENDAR)은 iOS만 된다. 안드로이드는 예전처럼 정해진 순간으로 잡는다 (시간대가 바뀌면 앱을 열 때 다시 잡힌다).
+          trigger:
+            Platform.OS === 'ios'
+              ? {
+                  type: Notifications.SchedulableTriggerInputTypes.CALENDAR,
+                  ...wallClock(n.at),
+                  second: 0,
+                  repeats: false,
+                }
+              : { type: Notifications.SchedulableTriggerInputTypes.DATE, date: n.at },
         }),
       ),
   );
   plannedAt = Date.now();
+  plannedTimeZone = timeZone;
 }
 
 /**
  * 앱으로 돌아올 때와 백그라운드 작업에서 부른다. iOS는 앱마다 예약 알림을 64개까지만 두어 가까운 며칠치만
  * 잡히므로, 이렇게 자주 다시 채워야 긴 복용 기간에도 알림이 끊기지 않는다. 설정 앱에서 알림을 새로 허용한 것도
- * 여기서 반영된다. 1분 안에 실제로 예약을 맞췄으면 건너뛴다.
+ * 여기서 반영된다. 1분 안에 실제로 예약을 맞췄으면 건너뛴다. 다만 시간대가 바뀌었으면(해외에 도착) 바로 다시 맞춘다:
+ * 새 시간대로는 이미 지난 알림을 지우고, 그만큼 비는 날을 채운다.
  */
 export function refreshSchedule(): Promise<void> {
-  if (Date.now() - plannedAt < 60_000) return Promise.resolve();
+  const timeZoneChanged = plannedAt > 0 && currentTimeZone() !== plannedTimeZone;
+  if (!timeZoneChanged && Date.now() - plannedAt < 60_000) return Promise.resolve();
   return rescheduleAll();
 }
 

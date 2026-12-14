@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import { getAuth, signOut } from '@/lib/auth';
+import { rescheduleAll } from '@/lib/notifications';
 import { stores } from '@/lib/store';
 import { waitForSync } from '@/lib/sync';
 
@@ -30,7 +31,13 @@ export async function clearLocalData() {
   await AsyncStorage.multiRemove(LOCAL_KEYS); // 아직 한 번도 읽지 않은 저장소까지
 
   if (Platform.OS !== 'web') {
-    await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+    // 비운 설정대로 예약을 맞춰 복약 알림을 모두 지운다. 직접 지우지 않고 예약 순서(rescheduleAll)에 줄을 서서,
+    // 지우기 전에 시작한 예약이 끝난 뒤에 돈다 (그 예약이 지운 데이터의 알림을 다시 잡아도 여기서 지워진다).
+    // 그래도 실패하면(권한 확인 오류 등) 예전처럼 모두 지운다.
+    await rescheduleAll().catch(async (error) => {
+      console.warn('알림 지우기 실패', error);
+      await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+    });
     await Notifications.dismissAllNotificationsAsync().catch(() => {});
     await Notifications.setBadgeCountAsync(0).catch(() => {});
   }

@@ -211,7 +211,8 @@ export default function HomeScreen() {
           <ThemedText themeColor="textSecondary" style={styles.caption}>
             {nearestCaption}
           </ThemedText>
-          <ThemedText numberOfLines={1} style={styles.cardTitle}>
+          {/* 큰 글씨에서 영업 끝나는 시각이 잘리지 않게 두 줄까지 */}
+          <ThemedText numberOfLines={2} style={styles.cardTitle}>
             {nearestText}
           </ThemedText>
         </View>

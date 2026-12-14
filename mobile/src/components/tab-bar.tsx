@@ -37,7 +37,13 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
         }}
         style={({ pressed }) => [styles.tab, { opacity: pressed ? 0.6 : 1 }]}>
         <Icon name={tab.icon} color={color} strokeWidth={focused ? 2 : 1.8} />
-        <Text style={[styles.label, { color, fontWeight: focused ? 700 : 500 }]}>{tab.label}</Text>
+        {/* 탭 칸 폭이 정해져 있어 큰 글씨에서도 한 줄로 둔다 (iOS 기본 탭 바처럼 커지는 정도를 줄인다). */}
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
+          style={[styles.label, { color, fontWeight: focused ? 700 : 500 }]}>
+          {tab.label}
+        </Text>
       </Pressable>
     );
   });

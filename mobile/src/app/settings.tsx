@@ -33,6 +33,7 @@ function Row({
   onPress,
   last,
   danger,
+  busy,
 }: {
   label: string;
   value?: ReactNode;
@@ -40,13 +41,16 @@ function Row({
   onPress?: () => void;
   last?: boolean;
   danger?: boolean;
+  /** 하는 중이라 잠깐 누를 수 없음 */
+  busy?: boolean;
 }) {
   const theme = useTheme();
   const press = onPress ?? (href ? () => router.push(href) : undefined);
   return (
     <Pressable
       accessibilityRole={press ? 'button' : undefined}
-      disabled={!press}
+      accessibilityState={press ? { disabled: !!busy, busy: !!busy } : undefined}
+      disabled={!press || busy}
       onPress={press}
       style={({ pressed }) => [
         styles.row,
@@ -173,14 +177,32 @@ export default function SettingsScreen() {
   const signedIn = auth.status === 'signedIn';
 
   function confirmSignOut() {
-    Alert.alert(
-      '로그아웃할까요?',
-      '이 기기에 저장된 내 약통과 알림은 그대로 남아요. 다른 계정으로 로그인하면 그 계정의 내용으로 바뀌어요.',
-      [
+    // 로그아웃은 이 기기만 하고, 기기의 내 약통·복약 알림은 지우지 않는다 (auth의 signOut).
+    // 가입을 마치기 전이면 서버에 생긴 로그인 정보도 지운다.
+    if (auth.status === 'needsSignup') {
+      Alert.alert('가입을 그만둘까요?', '가입하지 않은 로그인 정보는 지워요. 내 약통은 이 기기에 그대로 남아 있어요.', [
         { text: '취소', style: 'cancel' },
-        { text: '로그아웃', onPress: () => signOut() },
-      ],
-    );
+        { text: '그만두기', onPress: () => signOut() },
+      ]);
+      return;
+    }
+    Alert.alert('이 기기에서 로그아웃할까요?', '내 약통과 복약 알림은 이 기기에 그대로 남아 있어요.', [
+      { text: '취소', style: 'cancel' },
+      { text: '로그아웃', onPress: () => signOut() },
+    ]);
+  }
+
+  async function backupNow() {
+    if (syncing) return;
+    setSyncing(true);
+    let done = false;
+    try {
+      done = await syncNow();
+    } finally {
+      setSyncing(false);
+    }
+    if (done) Alert.alert('백업했어요');
+    else Alert.alert('백업하지 못했어요', '잠시 뒤 다시 해 주세요.');
   }
 
   function confirmClear() {
@@ -252,11 +274,8 @@ export default function SettingsScreen() {
                 </ThemedText>
               )
             }
-            onPress={async () => {
-              setSyncing(true);
-              await syncNow();
-              setSyncing(false);
-            }}
+            onPress={backupNow}
+            busy={syncing}
           />
         )}
         <Row label="이 기기의 데이터 지우기" onPress={confirmClear} danger last />

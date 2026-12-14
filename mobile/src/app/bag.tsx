@@ -14,7 +14,7 @@ import { pills } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { buildIndex, describeDosage, joinRows, parseBag, type PillIndex } from '@/lib/bag-parser';
 import { addGroup, cabinet, newId, shortName, type Med, type MedGroup } from '@/lib/cabinet';
-import { showMessage } from '@/lib/photo';
+import { cameraAllowed, launchPicker, showMessage } from '@/lib/photo';
 
 type Phase = 'pick' | 'reading' | 'review';
 type Row = Med & { checked: boolean };
@@ -86,18 +86,9 @@ export default function BagScreen() {
 
   const pick = async (from: 'camera' | 'library') => {
     const options: ImagePicker.ImagePickerOptions = { mediaTypes: 'images', quality: 1 };
-    if (from === 'camera') {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        showMessage('카메라 권한이 필요해요', '설정에서 카메라 접근을 허용하면 약봉투를 찍을 수 있어요.');
-        return;
-      }
-    }
-    const result =
-      from === 'camera'
-        ? await ImagePicker.launchCameraAsync(options)
-        : await ImagePicker.launchImageLibraryAsync(options);
-    if (!result.canceled) read(result.assets[0].uri);
+    if (from === 'camera' && !(await cameraAllowed('약봉투를 찍을'))) return;
+    const uri = await launchPicker(from, options);
+    if (uri) read(uri);
   };
 
   const startManual = () => {

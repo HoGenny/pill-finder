@@ -55,6 +55,13 @@ const profileCache = createStore<{ userId: string; profile: Profile | null }>('a
 /** 애플은 이름을 처음 로그인할 때 한 번만 준다. 가입 화면의 닉네임 칸에 미리 넣으려고 잠깐 둔다. */
 let appleName = '';
 
+/**
+ * 애플 로그인 때 받은 일회용 코드 (5분 동안 쓸 수 있다). 로그인에는 쓰지 않고, 가입을 마치지 않고 그만두면
+ * 애플 토큰 철회에 쓰려고 잠깐 둔다 (철회하지 않으면 애플 ID의 "Apple로 로그인한 앱" 목록에 남는다).
+ */
+let appleCode: { code: string; at: number } | null = null;
+const APPLE_CODE_TTL_MS = 4.5 * 60_000;
+
 /** 이름을 받지 못했을 때 가입 화면에 미리 넣는 닉네임 (설정에서 바꿀 수 있다) */
 export const DEFAULT_NICKNAME = '알록 사용자';
 
@@ -135,7 +142,7 @@ async function applyUser(user: User | null) {
     return;
   }
   setState({ status: 'signedIn', user, provider, profile, avatarUrl: avatarFrom(user) });
-  startSync(user.id);
+  startSync(user.id).catch((e) => console.warn('동기화를 시작하지 못했어요', e));
 }
 
 /**
@@ -203,10 +210,13 @@ let started = false;
 export function startAuth() {
   if (!supabase || started) return;
   started = true;
-  supabase.auth.getSession().then(async ({ data }) => {
-    await applyUser(data.session?.user ?? null);
-    if (data.session) await checkAccountExists();
-  });
+  supabase.auth
+    .getSession()
+    .then(async ({ data }) => {
+      await applyUser(data.session?.user ?? null);
+      if (data.session) await checkAccountExists();
+    })
+    .catch((e) => console.warn('저장된 로그인을 불러오지 못했어요', e));
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT' && ownSignOuts === 0) {
       // 이 앱이 로그아웃하지 않았는데 끊겼다. 누구의 로그인이었는지는 지금 알아 둔다.
@@ -216,7 +226,10 @@ export function startAuth() {
     }
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
       // 콜백 안에서 Supabase를 다시 부르면 잠금이 걸릴 수 있어 한 박자 뒤에 처리한다.
-      setTimeout(() => applyUser(session?.user ?? null), 0);
+      setTimeout(
+        () => applyUser(session?.user ?? null).catch((e) => console.warn('로그인 상태를 읽지 못했어요', e)),
+        0,
+      );
     }
   });
 }
@@ -254,6 +267,7 @@ export async function signInWithApple() {
   // 이름은 가입 화면에 미리 넣는 데만 쓰고, 동의 전에는 계정(서버)에 저장하지 않는다.
   // 다음 시도에 이름이 없으면 기본 닉네임이 들어간다.
   appleName = joinName(credential.fullName?.givenName, credential.fullName?.familyName);
+  appleCode = credential.authorizationCode ? { code: credential.authorizationCode, at: Date.now() } : null;
   const { error } = await supabase.auth.signInWithIdToken({
     provider: 'apple',
     token: credential.identityToken,
@@ -297,9 +311,33 @@ export async function completeSignup(profile: Pick<Profile, 'nickname'>) {
     agreed_privacy_at: now,
     agreed_health_at: now,
   });
-  if (error) throw error;
+  if (error) {
+    // 이미 프로필이 있다 (그사이 다른 기기에서 가입을 마쳤다): 서버의 프로필로 로그인을 마친다.
+    if (error.code === '23505') {
+      appleName = '';
+      appleCode = null;
+      const current = getAuth();
+      if (current.status !== 'needsSignup' || current.user.id !== user.id) return;
+      await applyUser(user);
+      // 서버의 프로필을 읽지 못했으면 가입 화면에 남겨 다시 해 보게 한다 (닫히면 가입을 그만둔 것으로 보고 로그아웃한다).
+      if (getAuth().status === 'needsSignup') throw new Error('가입 정보를 확인하지 못했어요. 잠시 뒤 다시 해 주세요.');
+      return;
+    }
+    throw error;
+  }
   appleName = '';
-  await applyUser(user);
+  appleCode = null;
+  // 저장은 됐으니 다시 읽지 않고 저장한 값으로 로그인을 마친다.
+  // 다시 읽다가 실패하면 가입 화면이 닫히면서 로그아웃되어 버린다 (가입 화면은 가입을 마치지 않고 나가면 로그아웃한다).
+  // 그사이 로그아웃했거나 다른 계정으로 바뀌었으면 건드리지 않는다.
+  // 복약 알림 수신(reminder_opt_in)은 서버 기본값 false로 들어간다.
+  if (state.status !== 'needsSignup' || state.user.id !== user.id) return;
+  // 그 전에 시작한 로그인 상태 읽기(applyUser)가 끝나면서 가입 화면으로 되돌리지 않게 한다.
+  authEpoch += 1;
+  const saved: Profile = { nickname: profile.nickname, reminderOptIn: false };
+  setState({ status: 'signedIn', user, provider: providerOf(user), profile: saved, avatarUrl: avatarFrom(user) });
+  startSync(user.id).catch((e) => console.warn('동기화를 시작하지 못했어요', e));
+  await profileCache.set(() => ({ userId: user.id, profile: saved }));
 }
 
 export async function updateNickname(nickname: string) {
@@ -312,16 +350,75 @@ export async function updateNickname(nickname: string) {
   setState({ ...current, profile });
 }
 
+/** 작업이 끝나거나 timeoutMs가 지날 때까지 기다린다. */
+async function within(task: Promise<unknown>, timeoutMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([task, new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs)))]);
+  clearTimeout(timer);
+}
+
+/** delete-account가 건너뛴 단계 (카카오 연결 끊기, 애플 토큰 철회). 화면에는 보여 주지 않고 기록만 남긴다. */
+function warnSkipped(context: string, data: unknown) {
+  const warnings = (data as { warnings?: unknown } | null)?.warnings;
+  if (Array.isArray(warnings) && warnings.length) console.warn(context, warnings);
+}
+
+/**
+ * 가입을 마치지 않고 그만둔 로그인을 서버에서 지운다: 동의 없이 카카오 닉네임·이메일·사진을 남기지 않는다.
+ * 계정 삭제와 같은 서버 함수(delete-account)를 쓰고, 카카오 연결 끊기·애플 토큰 철회도 한다
+ * (애플은 로그인 때 받은 일회용 코드가 아직 쓸 수 있을 때만).
+ * 프로필이 없을 때만 지운다: 그사이 다른 기기에서 가입을 마쳤으면 서버 함수도 지우지 않는다 (onlyIfNoProfile).
+ * 가입 전이라 계정과 맞춘 적이 없으므로 이 기기의 내 약통과 동기화 기록은 건드리지 않는다.
+ * 인터넷이 없거나 오래 걸리면 지우지 못한 채 넘어간다 (로그아웃은 그대로 한다).
+ */
+async function discardSignup(user: User, provider: Provider) {
+  const client = supabase;
+  if (!client) return;
+  const code =
+    provider === 'apple' && appleCode && Date.now() - appleCode.at < APPLE_CODE_TTL_MS ? appleCode.code : undefined;
+  appleCode = null;
+  // 기다리다 넘어간 뒤(로그아웃하고 다른 계정으로 다시 로그인했을 수 있다)에는 지우는 요청을 보내지 않고,
+  // 보내더라도 그만둔 로그인의 토큰으로만 보낸다 (새로 로그인한 계정을 지우지 않게).
+  let late = false;
+  const task = (async () => {
+    const { data: current } = await client.auth.getSession();
+    const session = current.session;
+    if (!session || session.user.id !== user.id || late) return;
+    const { data: profile, error } = await client.from('profiles').select('id').eq('id', user.id).maybeSingle();
+    if (error || profile || late) return;
+    const result = await client.functions.invoke('delete-account', {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      body: { appleAuthorizationCode: code, onlyIfNoProfile: true },
+    });
+    if (result.error) console.warn('가입하지 않은 로그인 정보를 지우지 못했어요', result.error);
+    else warnSkipped('가입하지 않은 로그인 정보를 지우며 건너뛴 단계', result.data);
+  })().catch((err) => console.warn('가입하지 않은 로그인 정보를 지우지 못했어요', err));
+  await within(task, 8000);
+  late = true;
+}
+
 /**
  * 로그아웃. 기기에 저장된 내 약통은 그대로 둔다.
  * 먼저 아직 올리지 않은 것을 계정에 올려 본다 (인터넷이 없으면 잠깐만 기다리고 넘어간다).
  * 이 기기만 로그아웃한다 (scope 'local'): 기기의 로그인을 먼저 지우므로 인터넷이 없어도 확실히 로그아웃되고,
  * 같은 계정으로 로그인한 다른 기기는 그대로 둔다.
+ * 가입을 마치지 않은 채면(가입 화면을 나가거나 바꾸기, 설정의 로그아웃) 서버에 생긴 로그인 정보도 지운다 (discardSignup).
  */
 export async function signOut() {
+  const unfinished = state.status === 'needsSignup' ? state : null;
   await flushSync();
   stopSync();
   appleName = '';
+  if (unfinished) {
+    // 지우는 사이 로그인이 끊겨도 이 앱 밖에서 끊긴 것으로 치지 않는다.
+    ownSignOuts += 1;
+    try {
+      await discardSignup(unfinished.user, unfinished.provider);
+    } finally {
+      ownSignOuts -= 1;
+    }
+  }
+  appleCode = null;
   const result = await signOutHere();
   if (result?.error) console.warn('로그아웃 중 오류', result.error);
   // 그사이 끝난 로그인 상태 읽기(applyUser)가 다시 로그인으로 바꾸지 않게 한다.
@@ -346,10 +443,16 @@ export async function deleteAccount() {
       throw err;
     }
   }
-  const { error } = await supabase.functions.invoke('delete-account', { body: { appleAuthorizationCode } });
+  const signedUp = state.status === 'signedIn';
+  const { data, error } = await supabase.functions.invoke('delete-account', { body: { appleAuthorizationCode } });
   if (error) throw error;
+  warnSkipped('계정을 지우며 건너뛴 단계', data);
+  appleName = '';
+  appleCode = null;
   // 계정이 없어졌으니 이 기기의 내 약통은 이 기기 것으로 남긴다 (다음에 만드는 계정과 합칠 수 있게).
-  await forgetAccount();
+  // 가입 전이었으면 이 계정과 맞춘 적이 없으니, 앞서 맞추던 계정의 기록은 그대로 둔다.
+  if (signedUp) await forgetAccount();
+  else stopSync();
   await signOutHere();
   authEpoch += 1;
   setState({ status: 'signedOut' });

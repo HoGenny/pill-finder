@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { Alert, Platform } from 'react-native';
+import { Alert, Linking, Platform } from 'react-native';
 
 import { photoSearchAvailable } from '@/lib/recognizer';
 
@@ -24,19 +24,67 @@ export function openResult(uri?: string) {
   router.push(uri ? { pathname: '/result', params: { uri } } : '/result');
 }
 
-async function takePhoto() {
-  const permission = await ImagePicker.requestCameraPermissionsAsync();
-  if (!permission.granted) {
-    showMessage('카메라 권한이 필요해요', '설정에서 카메라 접근을 허용하면 알약을 찍을 수 있어요.');
-    return;
+/** 권한을 다시 물을 수 없을 때: 설정 앱으로 바로 갈 수 있게 버튼을 붙인다. */
+function showSettingsMessage(title: string, message: string) {
+  if (Platform.OS === 'web') return showMessage(title, message);
+  Alert.alert(title, message, [
+    { text: '닫기', style: 'cancel' },
+    { text: '설정 열기', onPress: () => Linking.openSettings() },
+  ]);
+}
+
+/**
+ * 카메라 권한을 확인하고, 아직 묻지 않았으면 묻는다. 거절돼 있으면 안내하고 false.
+ * reason은 "…하면 ○○ 수 있어요" 안내 문장 끝에 들어간다 (예: '알약을 찍을').
+ */
+export async function cameraAllowed(reason: string): Promise<boolean> {
+  let permission: ImagePicker.CameraPermissionResponse;
+  try {
+    permission = await ImagePicker.requestCameraPermissionsAsync();
+  } catch {
+    showMessage('카메라를 열지 못했어요', '잠시 뒤에 다시 해 주세요.');
+    return false;
   }
-  const result = await ImagePicker.launchCameraAsync(PICKER_OPTIONS);
-  if (!result.canceled) openResult(result.assets[0].uri);
+  if (permission.granted) return true;
+  if (permission.canAskAgain) {
+    showMessage('카메라 권한이 필요해요', `카메라 접근을 허용하면 ${reason} 수 있어요.`);
+  } else {
+    showSettingsMessage('카메라 권한이 꺼져 있어요', `설정에서 카메라 접근을 허용하면 ${reason} 수 있어요.`);
+  }
+  return false;
+}
+
+/**
+ * 카메라나 앨범을 열어 사진 한 장을 받는다. 취소하거나 열지 못하면 undefined.
+ * 카메라가 없거나 다른 앱이 쓰고 있으면 실패하므로 안내를 띄운다.
+ * 앨범은 iOS 사진 선택기를 써서 사진 접근 권한을 따로 묻지 않는다.
+ */
+export async function launchPicker(
+  from: 'camera' | 'library',
+  options: ImagePicker.ImagePickerOptions,
+): Promise<string | undefined> {
+  try {
+    const result =
+      from === 'camera'
+        ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
+    return result.canceled ? undefined : result.assets[0]?.uri;
+  } catch {
+    if (from === 'camera') showMessage('카메라를 열지 못했어요', '잠시 뒤에 다시 해 주세요.');
+    else showMessage('사진을 열지 못했어요', '잠시 뒤에 다시 해 주세요.');
+    return undefined;
+  }
+}
+
+async function takePhoto() {
+  if (!(await cameraAllowed('알약을 찍을'))) return;
+  const uri = await launchPicker('camera', PICKER_OPTIONS);
+  if (uri) openResult(uri);
 }
 
 async function pickFromLibrary() {
-  const result = await ImagePicker.launchImageLibraryAsync(PICKER_OPTIONS);
-  if (!result.canceled) openResult(result.assets[0].uri);
+  const uri = await launchPicker('library', PICKER_OPTIONS);
+  if (uri) openResult(uri);
 }
 
 /**

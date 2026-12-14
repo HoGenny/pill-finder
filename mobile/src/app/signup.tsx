@@ -46,8 +46,10 @@ export default function SignupScreen() {
   const [nickname, setNickname] = useState(auth.status === 'needsSignup' ? auth.suggestedName : '');
   const [agreed, setAgreed] = useState<Record<Doc, boolean>>({ terms: false, privacy: false, health: false });
   const [saving, setSaving] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   // 가입을 마치지 않고 화면을 나가면 로그인도 되돌린다 (동의 없이 계정에 저장하지 않도록).
+  // signOut이 서버에 생긴 로그인 정보(카카오 닉네임·이메일·사진)도 지운다. 이 기기의 내 약통은 그대로 둔다.
   useEffect(
     () => () => {
       if (getAuth().status === 'needsSignup') signOut();
@@ -61,7 +63,7 @@ export default function SignupScreen() {
 
   const name = nickname.trim();
   const allRequired = REQUIRED.every((d) => agreed[d.key]);
-  const canSubmit = name.length > 0 && allRequired && !saving;
+  const canSubmit = name.length > 0 && allRequired && !saving && !leaving;
   const providerName = auth.provider === 'kakao' ? '카카오' : 'Apple';
 
   function toggleAll() {
@@ -104,8 +106,15 @@ export default function SignupScreen() {
           <ThemedText style={styles.providerText}>{providerName} 계정으로 가입해요</ThemedText>
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ disabled: saving || leaving, busy: leaving }}
+            disabled={saving || leaving}
             onPress={async () => {
-              await signOut();
+              setLeaving(true);
+              try {
+                await signOut();
+              } finally {
+                setLeaving(false);
+              }
               router.replace('/login');
             }}
             hitSlop={8}>

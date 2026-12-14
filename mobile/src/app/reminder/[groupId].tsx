@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,7 +10,7 @@ import { DatePicker, TimePicker } from '@/components/time-picker';
 import { Toggle } from '@/components/toggle';
 import { MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { groupSummary, groupTitle, useCabinet, type MedGroup } from '@/lib/cabinet';
+import { cabinet, groupSummary, groupTitle, useCabinet, type MedGroup } from '@/lib/cabinet';
 import { ensurePermission, rescheduleAll } from '@/lib/notifications';
 import { showMessage } from '@/lib/photo';
 import {
@@ -36,10 +36,33 @@ export default function ReminderScreen() {
   const groups = useCabinet();
   const { reminders } = useReminders();
   const group = groups.find((g) => g.id === groupId);
-  if (!group) return null;
+  // 약통이 비어 보이면 아직 읽어 오는 중일 수 있어, 다 읽은 뒤에만 "찾을 수 없어요"를 띄운다.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    cabinet.ready().then(() => alive && setLoaded(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!group) return loaded || groups.length > 0 ? <MissingGroup /> : null;
   const saved = reminders.find((r) => r.groupId === groupId);
   // key: 저장된 설정을 다 읽어 온 뒤에 입력값을 채운다.
   return <ReminderForm key={saved ? 'saved' : 'new'} group={group} saved={saved} />;
+}
+
+/** 다른 기기에서 지워 동기화로 사라진 약 등: 빈 화면 대신 알리고 돌아갈 수 있게 한다. */
+function MissingGroup() {
+  const theme = useTheme();
+  return (
+    <View style={[styles.screen, styles.missing, { backgroundColor: theme.background }]}>
+      <ThemedText style={styles.missingTitle}>약을 찾을 수 없어요</ThemedText>
+      <ThemedText themeColor="textSecondary" style={styles.missingText}>
+        내 약통에서 지워진 약이에요.
+      </ThemedText>
+      <Button label="돌아가기" variant="secondary" onPress={() => router.back()} style={styles.missingButton} />
+    </View>
+  );
 }
 
 function Card({ children, title }: { children: React.ReactNode; title?: string }) {
@@ -100,23 +123,57 @@ function ReminderForm({ group, saved }: { group: MedGroup; saved?: Reminder }) {
   // 약봉투에서 읽은 기간이 MAX_DAYS보다 길면 그 값까지는 늘릴 수 있게 둔다.
   const maxDays = Math.max(MAX_DAYS, initial.days);
 
-  const save = async () => {
-    const granted = await ensurePermission();
-    await saveReminder(form);
-    await rescheduleAll();
-    if (!granted) {
-      showMessage(
-        '알림이 꺼져 있어요',
-        '설정은 저장했어요. 설정 앱 > 알록 > 알림에서 알림을 허용하면 시간에 맞춰 알려 드려요.',
-      );
+  // 두 번 눌러 두 번 저장되지 않게, 저장하는 동안 버튼을 막는다.
+  const [busy, setBusy] = useState(false);
+
+  /** 설정을 바꾼 뒤 예약을 맞춘다. 예약이 실패해도 설정은 이미 저장했으니 알리기만 한다 (앱을 다시 열면 다시 맞춘다). */
+  const reschedule = async () => {
+    try {
+      await rescheduleAll();
+      return true;
+    } catch (error) {
+      console.warn('알림 예약 실패', error);
+      showMessage('알림을 예약하지 못했어요', '설정은 저장했어요. 앱을 다시 열면 다시 시도해요.');
+      return false;
     }
-    router.back();
+  };
+
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const granted = await ensurePermission().catch(() => false);
+      await saveReminder(form);
+      const scheduled = await reschedule();
+      if (scheduled && !granted) {
+        showMessage(
+          '알림이 꺼져 있어요',
+          '설정은 저장했어요. 설정 앱 > 알록 > 알림에서 알림을 허용하면 시간에 맞춰 알려 드려요.',
+        );
+      }
+      router.back();
+    } catch (error) {
+      // 저장 자체가 안 됐으면 화면에 남겨 다시 누를 수 있게 한다.
+      console.warn('알림 저장 실패', error);
+      showMessage('알림을 저장하지 못했어요', '잠시 뒤 다시 눌러 주세요.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const turnOff = async () => {
-    await removeReminder(group.id);
-    await rescheduleAll();
-    router.back();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await removeReminder(group.id);
+      await reschedule();
+      router.back();
+    } catch (error) {
+      console.warn('알림 끄기 실패', error);
+      showMessage('알림을 끄지 못했어요', '잠시 뒤 다시 눌러 주세요.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const editingSlot = form.slots.find((s) => s.key === editing);
@@ -251,11 +308,15 @@ function ReminderForm({ group, saved }: { group: MedGroup; saved?: Reminder }) {
           />
         </Card>
 
-        {saved && <Button label="이 약의 알림 끄기" variant="plain" onPress={turnOff} />}
+        {saved && <Button label="이 약의 알림 끄기" variant="plain" disabled={busy} onPress={turnOff} />}
       </ScrollView>
 
       <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        <Button label={anyOn ? '알림 저장' : '알림 시간을 하나 이상 켜 주세요'} disabled={!anyOn} onPress={save} />
+        <Button
+          label={anyOn ? '알림 저장' : '알림 시간을 하나 이상 켜 주세요'}
+          disabled={!anyOn || busy}
+          onPress={save}
+        />
       </View>
 
       <DatePicker
@@ -390,6 +451,26 @@ const styles = StyleSheet.create({
   },
   endedButton: {
     minHeight: 44,
+  },
+  missing: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    gap: 8,
+  },
+  missingTitle: {
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: 700,
+  },
+  missingText: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  missingButton: {
+    marginTop: 8,
+    minWidth: 160,
   },
   bottom: {
     position: 'absolute',

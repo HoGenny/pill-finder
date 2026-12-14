@@ -45,8 +45,12 @@ function useClock(): [number, () => void] {
       );
     };
     arm();
+    // 돌아올 때 다시 건다: 그사이 시간대가 바뀌었으면(해외) 앞서 건 때가 그곳의 자정·새벽 4시가 아니다.
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
+      if (state !== 'active') return;
+      clearTimeout(timer);
+      arm();
+      refresh();
     });
     return () => {
       clearTimeout(timer);
@@ -76,11 +80,13 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
   const [now, refreshClock] = useClock();
   // 새벽에는 어젯밤 몫의 새벽 자기 전 약이 남아 있으면 어제 칸을 보여 준다.
   const day = doseDayNow(state, groups, new Date(now));
+  const today = dayKey(new Date(now));
+  const isYesterday = day !== today;
   const doses = dosesOn(state, day, groups);
   const next = doses.find((d) => !d.done);
   const activeIds = new Set(doses.flatMap((d) => d.groupIds));
   const meds = groups.filter((g) => activeIds.has(g.id)).flatMap((g) => g.meds);
-  const notificationsOff = useNotificationsOff() && hasLiveReminder(state, groups, dayKey(new Date(now)));
+  const notificationsOff = useNotificationsOff() && hasLiveReminder(state, groups, today);
 
   // 두 번 눌러 다음 때까지 표시되지 않게, 하나가 끝날 때까지 다른 누름은 무시한다.
   const busyRef = useRef(false);
@@ -99,7 +105,10 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
       if (done) await markTaken(day, dose.key, dose.groupIds);
       else await unmarkTaken(day, dose.key, dose.groupIds);
       // 먹었으면 그때 알림을 빼고, 되돌렸으면 아직 오지 않은 알림을 다시 잡는다.
-      await rescheduleAll();
+      // 실패해도 표시는 이미 저장했다. 앱으로 돌아올 때 다시 맞춘다.
+      await rescheduleAll().catch((error) => console.warn('알림 예약 실패', error));
+    } catch (error) {
+      console.warn('복약 표시 실패', error);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -109,11 +118,16 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
   return (
     <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
       <View style={styles.header}>
-        <ThemedText style={styles.title}>오늘 복약</ThemedText>
+        <ThemedText style={styles.title}>{isYesterday ? '어제 복약' : '오늘 복약'}</ThemedText>
         <ThemedText themeColor="textSecondary" style={styles.meta}>
           {doses.length > 0 ? groupSummary(meds) : groups.length > 0 ? '알림 없음' : '등록된 약 없음'}
         </ThemedText>
       </View>
+      {isYesterday && (
+        <ThemedText themeColor="textSecondary" style={styles.note}>
+          새벽 {NIGHT_END_HOUR}시 전에 먹는 자기 전 약은 어제 몫으로 쳐요
+        </ThemedText>
+      )}
 
       {doses.length === 0 ? (
         <Pressable
@@ -186,7 +200,7 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
       )}
       {withAction && doses.length > 0 && !next && (
         <ThemedText themeColor="textSecondary" style={styles.allDone}>
-          오늘 약을 모두 먹었어요
+          {isYesterday ? '어제' : '오늘'} 약을 모두 먹었어요
         </ThemedText>
       )}
       {withAction && doses.length > 0 && (
@@ -220,6 +234,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     fontWeight: 500,
+  },
+  note: {
+    marginTop: -6,
+    fontSize: 12,
+    lineHeight: 17,
   },
   empty: {
     minHeight: 56,

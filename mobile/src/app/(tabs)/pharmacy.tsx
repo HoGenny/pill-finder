@@ -12,6 +12,7 @@ import { describeNearby } from '@/lib/pharmacy-distance';
 import {
   closest,
   hasPharmacyData,
+  holidaysCoverDate,
   isCovered,
   nearby,
   PHARMACY_SOURCE,
@@ -190,6 +191,9 @@ function Nearest({
     if (openRequest) changeFilters(['open']);
   }
 
+  // 앱에 담긴 공휴일 목록이 올해를 담고 있지 않으면 설날 같은 날도 평일로 계산된다.
+  const holidaysKnown = holidaysCoverDate(now);
+
   const countLabel = FILTERS.filter((f) => filters.includes(f.key))
     .map((f) => f.count)
     .join(' · ');
@@ -264,6 +268,11 @@ function Nearest({
           );
         })}
       </View>
+      {!holidaysKnown && (
+        <ThemedText themeColor="textSecondary" style={styles.footnote}>
+          공휴일 정보가 오래됐어요. 공휴일 영업시간은 약국에 확인해 주세요.
+        </ThemedText>
+      )}
 
       <View style={[styles.mapBox, { backgroundColor: theme.backgroundElement }]}>
         <MapView
@@ -376,7 +385,8 @@ function Row({
             <ThemedText numberOfLines={1} style={styles.rowName}>
               {pharmacy.name}
             </ThemedText>
-            <ThemedText numberOfLines={1} themeColor="textSecondary" style={styles.rowSub}>
+            {/* 큰 글씨에서 영업 상태가 잘리지 않게 두 줄까지 */}
+            <ThemedText numberOfLines={2} themeColor="textSecondary" style={styles.rowSub}>
               {describeNearby(item, approximate)}
               {tag && (
                 <ThemedText style={[styles.rowSub, styles.rowTag, { color: tag.color }]}> · {tag.label}</ThemedText>
@@ -485,9 +495,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
+  // 높이 대신 최소 높이: 기본 글자 크기에서는 36 그대로, 글자를 키우면 늘어난다.
   filter: {
-    height: 36,
+    minHeight: 36,
     paddingHorizontal: 12,
+    paddingVertical: 4,
     borderRadius: 12,
     borderWidth: 1.5,
     justifyContent: 'center',
@@ -547,8 +559,9 @@ const styles = StyleSheet.create({
     fontWeight: 700,
   },
   smallButton: {
-    height: 36,
+    minHeight: 36,
     paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 12,
     justifyContent: 'center',
   },
@@ -582,8 +595,9 @@ const styles = StyleSheet.create({
   },
   messageButton: {
     marginTop: 10,
-    height: 44,
+    minHeight: 44,
     paddingHorizontal: 18,
+    paddingVertical: 10,
     borderRadius: 14,
     justifyContent: 'center',
   },
@@ -598,7 +612,9 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   more: {
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
@@ -614,8 +630,9 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   noticeButton: {
-    height: 32,
+    minHeight: 32,
     paddingHorizontal: 12,
+    paddingVertical: 3,
     borderRadius: 10,
     borderWidth: 1,
     justifyContent: 'center',

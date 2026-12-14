@@ -37,6 +37,8 @@ export type Nearby = { pharmacy: Pharmacy; meters: number; status: Status };
 export type Filter = 'open' | 'late' | 'holiday';
 
 const holidays = new Set(data.holidays);
+/** 공휴일 목록이 담고 있는 해 (예: 2026, 2027). 이 밖의 해는 공휴일을 모른다. */
+const holidayYears = new Set(data.holidays.map((day) => Number(day.slice(0, 4))));
 
 function minutes(hhmm: string): number {
   return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(2, 4));
@@ -99,8 +101,22 @@ export function statusAt(pharmacy: Pharmacy, now: Date): Status {
   return { open: false, time: null, late, rest: false };
 }
 
-/** 일요일이나 공휴일에도 연다 */
-function opensOnHolidays(pharmacy: Pharmacy): boolean {
+/**
+ * 앱에 담긴 공휴일 목록이 이 날짜의 해를 담고 있는지.
+ * false면 설날 같은 공휴일도 평일로 계산하게 되므로, 공휴일 영업은 약국에 확인하라고 안내한다.
+ */
+export function holidaysCoverDate(date: Date): boolean {
+  return holidayYears.has(date.getFullYear());
+}
+
+/**
+ * 휴일 필터. 오늘이 공휴일이나 일요일이면 오늘 영업시간이 있는 약국만 (상태 표시와 같은 칸을 본다:
+ * 일요일만 여는 약국은 공휴일에 쉬고, 공휴일만 여는 약국은 보통 일요일에 쉰다).
+ * 평일에는 일요일이나 공휴일에 여는 약국.
+ */
+function opensOnHolidays(pharmacy: Pharmacy, now: Date): boolean {
+  const slot = slotOf(now);
+  if (slot === 7 || slot === 6) return !!pharmacy.hours[slot];
   return !!pharmacy.hours[6] || !!pharmacy.hours[7];
 }
 
@@ -136,7 +152,7 @@ export function nearby(
     const status = statusAt(pharmacy, now);
     if (filters.includes('open') && !status.open) continue;
     if (filters.includes('late') && !status.late) continue;
-    if (filters.includes('holiday') && !opensOnHolidays(pharmacy)) continue;
+    if (filters.includes('holiday') && !opensOnHolidays(pharmacy, now)) continue;
     found.push({ pharmacy, meters, status });
   }
   return found.sort((a, b) => a.meters - b.meters).slice(0, limit);

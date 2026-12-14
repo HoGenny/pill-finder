@@ -10,17 +10,23 @@ import { supabase } from '@/lib/supabase';
  * 내 약통과 복약 알림 설정을 계정(Supabase user_data 표)에 백업하고 다른 기기와 맞춘다.
  * 기기에 먼저 저장하고 나중에 올리는 방식이라, 인터넷이 없어도 앱은 그대로 쓸 수 있다.
  *
- * 키마다 "마지막으로 맞춘 서버 시각"과 "그 뒤 기기에서 바꿨는지"를 기억한다.
+ * 키마다 "마지막으로 맞춘 서버 시각"과 "그 뒤 기기에서 바꿨는지", 그리고 그때 맞춘 값(base)을 기억한다.
  * - 서버만 바뀜 → 서버 것을 받는다 (다른 기기에서 지운 것도 반영)
  * - 기기만 바뀜 → 올린다
- * - 둘 다 바뀜, 또는 이 계정으로 처음 맞춤 → 합쳐서 올린다
+ * - 둘 다 바뀜 → base와 견줘 양쪽에서 바뀐 것만 합쳐서 올린다 (한쪽에서 지운 약·알림, 되돌린 복약 표시는 그대로 지운다)
+ * - 이 계정으로 처음 맞춤(base 없음) → 둘을 모두 남기고 합쳐서 올린다
+ * 서버에 올리는 값의 모양은 그대로라 예전 버전 앱도 읽을 수 있다.
  * 이 기기가 다른 계정과 맞추던 중이었다면 기기 것을 새 계정에 합치지 않고, 새 계정의 백업으로 바꾼다.
  * 이때 기기에 내 약통·알림이 남아 있으면 지우기 전에 사용자에게 묻는다.
  */
 export const SYNCED_KEYS = ['cabinet.v1', 'reminders.v1'] as const;
 type SyncedKey = (typeof SYNCED_KEYS)[number];
 
-type KeyMeta = { syncedAt: string; dirty: boolean };
+/**
+ * base: syncedAt에 서버와 맞춘 값. 양쪽에서 바뀌었을 때 무엇을 지우고 더했는지 알려고 남긴다.
+ * 예전 버전에서 맞춘 기록에는 없고, 없으면 둘을 모두 남겨 합친다.
+ */
+type KeyMeta = { syncedAt: string; dirty: boolean; base?: unknown };
 /**
  * formerUserId: 이 앱 밖에서 로그인이 끊겨 잊은 계정 (forgetAccount의 onlyFor).
  * 그 계정으로 다시 로그인하면 처음 맞추는 것으로 치지 않고 끊기기 전처럼 이어서 맞춘다 (다른 기기에서 지운 약이 되살아나지 않게).
@@ -51,21 +57,112 @@ export function sameTime(a: string | undefined, b: string | undefined): boolean 
 
 type ReminderState = { reminders: Reminder[]; taken: Record<string, string[]> };
 
-/** 두 기기에서 따로 바꾼 값을 합친다. 같은 항목은 이 기기 것을 쓴다. */
-export function merge(key: SyncedKey, local: unknown, remote: unknown): unknown {
+/** 키 순서와 상관없이 같은 값인지 (base와 견줄 때 쓴다) */
+function same(a: unknown, b: unknown): boolean {
+  const sorted = (_key: string, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))
+      : value;
+  return JSON.stringify(a, sorted) === JSON.stringify(b, sorted);
+}
+
+/**
+ * 항목마다 합친다. base가 있으면 한쪽만 바꾼 항목은 바꾼 쪽을 따르고(지운 것도), 양쪽에서 고친 항목은 더 나중에 고친 것을 쓴다.
+ * 한쪽은 지우고 다른 쪽은 고쳤으면 지운 쪽을 따른다 (지운 약이 되살아나지 않게).
+ * base가 없으면(처음 맞춤) 둘을 모두 남기고, 같은 항목은 더 나중에 고친 것을 쓴다.
+ */
+function mergeItems<T>(
+  mine: T[],
+  theirs: T[],
+  base: T[] | undefined,
+  idOf: (item: T) => string,
+  stampOf: (item: T) => string,
+): T[] {
+  const byId = (list: T[]) => new Map(list.map((item) => [idOf(item), item]));
+  const local = byId(mine);
+  const remote = byId(theirs);
+  const old = base && byId(base);
+  // 같은 시각이면 이 기기 것을 쓴다.
+  const newer = (a: T, b: T) => (stampOf(b) > stampOf(a) ? b : a);
+  const merged: T[] = [];
+  for (const id of new Set([...local.keys(), ...remote.keys()])) {
+    const a = local.get(id);
+    const b = remote.get(id);
+    let pick: T | undefined;
+    if (!old) pick = a && b ? newer(a, b) : (a ?? b);
+    else if (same(a, old.get(id))) pick = b;
+    else if (same(b, old.get(id))) pick = a;
+    else pick = a && b ? newer(a, b) : undefined;
+    if (pick) merged.push(pick);
+  }
+  return merged;
+}
+
+/**
+ * 먹었다는 표시를 날짜마다 합친다. base가 있으면 한쪽에서 새로 누른 것은 더하고, 한쪽에서 되돌린 것(과 지난 날짜를 정리한 것)은 뺀다.
+ * base가 없으면 둘을 모두 남긴다.
+ */
+function mergeTaken(
+  mine: Record<string, string[]>,
+  theirs: Record<string, string[]>,
+  base: Record<string, string[]> | undefined,
+): Record<string, string[]> {
+  const taken: Record<string, string[]> = {};
+  for (const day of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+    const local = new Set(mine[day] ?? []);
+    const remote = new Set(theirs[day] ?? []);
+    const old = new Set(base?.[day] ?? []);
+    const keys = [...new Set([...local, ...remote])].filter(
+      (key) => !base || (local.has(key) && remote.has(key)) || !old.has(key),
+    );
+    if (keys.length > 0) taken[day] = keys;
+  }
+  return taken;
+}
+
+/** 먹었다는 표시 "묶음:때"의 묶음 */
+const takenGroup = (key: string) => key.slice(0, key.lastIndexOf(':'));
+
+const groupStamp = (g: MedGroup) => g.updatedAt ?? g.createdAt ?? '';
+const reminderStamp = (r: Reminder) => r.updatedAt ?? '';
+
+/**
+ * 두 기기에서 따로 바꾼 값을 합친다.
+ * base: 마지막으로 맞춘 값 (모르면 undefined). groups: 합친 내 약통. 주면 거기 없는 묶음의 알림·복약 표시는 뺀다.
+ */
+export function merge(
+  key: SyncedKey,
+  local: unknown,
+  remote: unknown,
+  base?: unknown,
+  groups?: { id: string }[],
+): unknown {
   if (key === 'cabinet.v1') {
-    const mine = (local as MedGroup[]) ?? [];
-    const ids = new Set(mine.map((g) => g.id));
-    return [...mine, ...((remote as MedGroup[]) ?? []).filter((g) => !ids.has(g.id))].sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
+    return mergeItems(
+      (local as MedGroup[]) ?? [],
+      (remote as MedGroup[]) ?? [],
+      base as MedGroup[] | undefined,
+      (g) => g.id,
+      groupStamp,
+    ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  const empty: ReminderState = { reminders: [], taken: {} };
+  const mine = { ...empty, ...(local as ReminderState | undefined) };
+  const theirs = { ...empty, ...(remote as ReminderState | undefined) };
+  const old = base as ReminderState | undefined;
+  let reminders = mergeItems(mine.reminders, theirs.reminders, old?.reminders, (r) => r.groupId, reminderStamp);
+  let taken = mergeTaken(mine.taken, theirs.taken, old?.taken);
+  if (groups) {
+    const ids = new Set(groups.map((g) => g.id));
+    reminders = reminders.filter((r) => ids.has(r.groupId));
+    taken = Object.fromEntries(
+      Object.entries(taken)
+        .map(([day, keys]) => [day, keys.filter((k) => ids.has(takenGroup(k)))] as const)
+        .filter(([, keys]) => keys.length > 0),
     );
   }
-  const mine = (local as ReminderState) ?? { reminders: [], taken: {} };
-  const theirs = (remote as ReminderState) ?? { reminders: [], taken: {} };
-  const groups = new Set(mine.reminders.map((r) => r.groupId));
-  const taken: Record<string, string[]> = { ...theirs.taken };
-  for (const [day, list] of Object.entries(mine.taken)) taken[day] = [...new Set([...(taken[day] ?? []), ...list])];
-  return { reminders: [...mine.reminders, ...theirs.reminders.filter((r) => !groups.has(r.groupId))], taken };
+  // 나중 버전에서 더한 필드가 있으면 남긴다.
+  return { ...theirs, ...mine, reminders, taken };
 }
 
 let userId: string | null = null;
@@ -73,7 +170,7 @@ let userId: string | null = null;
 let generation = 0;
 let appState: NativeEventSubscription | null = null;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
-let running: Promise<void> | null = null;
+let running: Promise<boolean> | null = null;
 /** 맞추는 중에 다시 맞추라는 요청이 왔는지 (끝나고 한 번 더 한다) */
 let again = false;
 let lastPull = 0;
@@ -90,17 +187,23 @@ export function setAfterPull(callback: () => void) {
 onStoreChange((key) => {
   if (!isSynced(key)) return;
   changes[key] += 1;
-  meta.set((m) => ({ ...m, keys: { ...m.keys, [key]: { syncedAt: m.keys[key]?.syncedAt ?? '', dirty: true } } }));
+  meta.set((m) => ({
+    ...m,
+    keys: { ...m.keys, [key]: { ...m.keys[key], syncedAt: m.keys[key]?.syncedAt ?? '', dirty: true } },
+  }));
   if (!userId) return;
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = setTimeout(syncNow, 2000);
 });
 
-async function push(id: string, keys: SyncedKey[]) {
-  if (!supabase || keys.length === 0 || userId !== id) return;
+/** 올리고 나서 true. 로그아웃했거나 계정이 바뀌어 올리지 않았으면 false, 실패하면 던진다. */
+async function push(id: string, keys: SyncedKey[]): Promise<boolean> {
+  if (!supabase || userId !== id) return false;
+  if (keys.length === 0) return true;
   const before = { ...changes };
   const now = new Date().toISOString();
-  const rows = keys.map((key) => ({ user_id: id, key, value: stores.get(key)?.get(), updated_at: now }));
+  const values = new Map(keys.map((key) => [key, stores.get(key)?.get()]));
+  const rows = keys.map((key) => ({ user_id: id, key, value: values.get(key), updated_at: now }));
   const { data, error } = await supabase.from('user_data').upsert(rows).select('key, updated_at');
   if (error) throw error;
   // 서버가 적은 그대로의 시각을 기억해야 다음에 서버 값과 바로 비교할 수 있다.
@@ -111,66 +214,96 @@ async function push(id: string, keys: SyncedKey[]) {
     const dirty = changes[key] !== before[key];
     await meta.set((m) => ({
       ...m,
-      keys: { ...m.keys, [key]: { syncedAt, dirty } },
+      keys: { ...m.keys, [key]: { syncedAt, dirty, base: values.get(key) } },
       lastSyncAt: new Date().toISOString(),
     }));
   }
+  return true;
 }
 
-async function pull(id: string) {
-  if (!supabase) return;
+/** 받고 올리기를 마치면 true. 로그아웃했거나 계정이 바뀌어 그만뒀으면 false, 실패하면 던진다. */
+async function pull(id: string): Promise<boolean> {
+  if (!supabase) return false;
   await meta.ready();
   await Promise.all(SYNCED_KEYS.map((key) => stores.get(key)?.ready()));
   const { data, error } = await supabase.from('user_data').select('key, value, updated_at').eq('user_id', id);
   if (error) throw error;
   // 받는 사이 로그아웃했거나 다른 계정으로 바뀌었으면 그만둔다.
-  if (userId !== id) return;
+  if (userId !== id) return false;
   const remote = new Map(data.map((row) => [row.key as string, row as { value: unknown; updated_at: string }]));
 
   const toPush: SyncedKey[] = [];
   let changedLocal = false;
-  for (const key of SYNCED_KEYS) {
-    const store = stores.get(key);
-    if (!store) continue;
-    // 키를 하나 넣는 사이 로그아웃하거나 기기 데이터를 지웠으면, 다음 키는 넣지 않는다.
-    if (userId !== id) break;
-    const row = remote.get(key);
-    const known = meta.get().keys[key];
-    const serverChanged = !sameTime(row?.updated_at, known?.syncedAt);
-    if (!row) {
-      toPush.push(key);
-    } else if (!known || (known.dirty && serverChanged)) {
-      const merged = merge(key, store.get(), row.value);
-      await store.set(() => merged, { fromSync: true });
-      changedLocal = true;
-      toPush.push(key);
-    } else if (serverChanged) {
-      await store.set(() => row.value, { fromSync: true });
-      await meta.set((m) => ({ ...m, keys: { ...m.keys, [key]: { syncedAt: row.updated_at, dirty: false } } }));
-      changedLocal = true;
-    } else if (known.dirty) {
-      toPush.push(key);
+  try {
+    for (const key of SYNCED_KEYS) {
+      const store = stores.get(key);
+      if (!store) continue;
+      // 키를 하나 넣는 사이 로그아웃하거나 기기 데이터를 지웠으면, 다음 키는 넣지 않는다.
+      if (userId !== id) break;
+      const row = remote.get(key);
+      const known = meta.get().keys[key];
+      const serverChanged = !sameTime(row?.updated_at, known?.syncedAt);
+      if (!row) {
+        toPush.push(key);
+      } else if (!known || (known.dirty && serverChanged)) {
+        // 내 약통을 먼저 맞추므로, 알림을 합칠 때는 합친 내 약통에 남은 묶음만 남긴다.
+        const groups = key === 'reminders.v1' ? (stores.get('cabinet.v1')?.get() as MedGroup[] | undefined) : undefined;
+        await store.set((current) => merge(key, current, row.value, known?.base, groups), { fromSync: true });
+        changedLocal = true;
+        // 이제 기기 값은 서버 값에 기기에서 바꾼 것을 더한 것이다: 서버 값을 base로 삼고 올릴 것이 남았다고 적는다.
+        // 올리지 못하고 끝나도, 다음에 합칠 때 옛 base와 견줘 다른 기기에서 지운 것을 되살리지 않는다.
+        if (userId === id) {
+          await meta.set((m) => ({
+            ...m,
+            keys: { ...m.keys, [key]: { syncedAt: row.updated_at, dirty: true, base: row.value } },
+          }));
+        }
+        toPush.push(key);
+      } else if (serverChanged) {
+        await store.set(() => row.value, { fromSync: true });
+        await meta.set((m) => ({
+          ...m,
+          keys: { ...m.keys, [key]: { syncedAt: row.updated_at, dirty: false, base: row.value } },
+        }));
+        changedLocal = true;
+      } else if (known.dirty) {
+        toPush.push(key);
+      }
     }
+    const pushed = await push(id, toPush);
+    if (userId !== id) return false;
+    await meta.set((m) => ({ ...m, lastSyncAt: new Date().toISOString() }));
+    return pushed;
+  } finally {
+    // 받은 것은 이미 기기에 들어갔으니, 그사이 로그아웃했거나 올리지 못했어도 알림은 다시 맞춘다.
+    if (changedLocal) afterPull();
   }
-  await push(id, toPush);
-  if (userId === id) await meta.set((m) => ({ ...m, lastSyncAt: new Date().toISOString() }));
-  // 받은 것은 이미 기기에 들어갔으니, 그사이 로그아웃했어도 알림은 다시 맞춘다.
-  if (changedLocal) afterPull();
 }
 
-/** 지금 맞춘다. 이미 맞추는 중이면 그 작업이 끝난 뒤 한 번 더 맞추고, 그때까지 기다린다. 실패해도 다음 기회에 다시 한다. */
-export function syncNow(): Promise<void> {
+/**
+ * 지금 맞춘다. 이미 맞추는 중이면 그 작업이 끝난 뒤 한 번 더 맞추고, 그때까지 기다린다.
+ * 받고 올리기를 마치면 true, 실패했거나 로그아웃·인터넷 없음으로 하지 못했으면 false (다음 기회에 다시 한다).
+ */
+export function syncNow(): Promise<boolean> {
   if (running) {
     again = true;
     return running;
   }
   running = (async () => {
+    let ok = false;
     do {
       again = false;
       const id = userId;
-      if (!id) break;
-      await pull(id).catch((err) => console.warn('동기화 실패', err));
+      if (!id) {
+        ok = false;
+        break;
+      }
+      ok = await pull(id).catch((err) => {
+        console.warn('동기화 실패', err);
+        return false;
+      });
     } while (again);
+    return ok;
   })().finally(() => {
     running = null;
     lastPull = Date.now();
@@ -179,7 +312,7 @@ export function syncNow(): Promise<void> {
 }
 
 /** 작업이 끝나거나 timeoutMs가 지날 때까지 기다린다. */
-async function within(task: Promise<void>, timeoutMs: number) {
+async function within(task: Promise<unknown>, timeoutMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([task, new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs)))]);
   clearTimeout(timer);
