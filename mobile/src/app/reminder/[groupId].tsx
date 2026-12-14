@@ -19,6 +19,7 @@ import {
   FOLLOW_UP_MINUTES,
   periodEnded,
   periodText,
+  reminderPrefs,
   removeReminder,
   saveReminder,
   slotLabel,
@@ -40,16 +41,19 @@ export default function ReminderScreen() {
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let alive = true;
-    cabinet
-      .ready()
-      .catch((error) => console.warn('내 약통을 읽지 못했어요', error))
-      .then(() => alive && setLoaded(true));
+    // 새 알림의 처음 시각(시각 맞추기에서 정한 것)도 읽어 둔다. 못 읽으면 처음 시각(SLOTS)으로 시작한다.
+    Promise.all([
+      cabinet.ready().catch((error) => console.warn('내 약통을 읽지 못했어요', error)),
+      reminderPrefs.ready().catch((error) => console.warn('알림 설정을 읽지 못했어요', error)),
+    ]).then(() => alive && setLoaded(true));
     return () => {
       alive = false;
     };
   }, []);
   if (!group) return loaded || groups.length > 0 ? <MissingGroup /> : null;
   const saved = reminders.find((r) => r.groupId === groupId);
+  // 새 알림은 처음 시각을 읽은 뒤에 채운다.
+  if (!saved && !loaded) return null;
   // key: 저장된 설정을 다 읽어 온 뒤에 입력값을 채운다.
   return <ReminderForm key={saved ? 'saved' : 'new'} group={group} saved={saved} />;
 }

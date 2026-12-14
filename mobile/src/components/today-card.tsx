@@ -17,6 +17,8 @@ import {
   nextDoseAt,
   NIGHT_END_HOUR,
   reminderStore,
+  SLOTS,
+  timeGroups,
   unmarkTaken,
   useReminders,
   type DoseSlot,
@@ -109,6 +111,16 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
   const activeIds = new Set(doses.flatMap((d) => d.groupIds));
   const meds = groups.filter((g) => activeIds.has(g.id)).flatMap((g) => g.meds);
   const notificationsOff = useNotificationsOff() && hasLiveReminder(state, groups, today);
+  // 같은 때가 시각별로 칸이 나뉘었으면 시각 맞추기로 이어 준다 (알림 탭의 카드에서만).
+  const splitKeys = new Set(timeGroups(state, groups, today).flatMap((g) => (g.split ? [g.key] : [])));
+  const splitLabels = SLOTS.filter((s) => splitKeys.has(s.key) && doses.filter((d) => d.key === s.key).length > 1).map(
+    (s) => s.label,
+  );
+  // 기본 글씨 크기에서 한 줄에 들어가게, 셋 이상이면 "알림"을 뺀다.
+  const splitText =
+    splitLabels.length > 0
+      ? `${splitLabels.join('·')} ${splitLabels.length > 2 ? '' : '알림 '}시각이 나뉘어 있어요`
+      : null;
 
   // 두 번 눌러 다음 때까지 표시되지 않게, 하나가 끝날 때까지 다른 누름은 무시한다.
   const busyRef = useRef(false);
@@ -206,6 +218,21 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
         </View>
       )}
 
+      {withAction && splitText && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${splitText}. 맞추기`}
+          accessibilityHint="때마다 알림 시각을 하나로 맞추는 화면을 열어요"
+          onPress={() => router.push('/reminder-times')}
+          hitSlop={8}
+          style={({ pressed }) => [styles.split, { opacity: pressed ? 0.6 : 1 }]}>
+          <ThemedText themeColor="textSecondary" style={styles.splitText}>
+            {splitText} ·{' '}
+            <ThemedText style={[styles.splitText, styles.splitAction, { color: theme.accent }]}>맞추기</ThemedText>
+          </ThemedText>
+        </Pressable>
+      )}
+
       {notificationsOff && <NotificationsOffNotice />}
 
       {withAction && next && (
@@ -298,6 +325,18 @@ const styles = StyleSheet.create({
   slotTime: {
     fontSize: 15,
     lineHeight: 20,
+    fontWeight: 700,
+  },
+  split: {
+    alignSelf: 'center',
+    marginTop: -4,
+  },
+  splitText: {
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
+  },
+  splitAction: {
     fontWeight: 700,
   },
   action: {

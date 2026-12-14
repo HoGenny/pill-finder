@@ -74,6 +74,8 @@ export const useReminders = store.use;
 type ReminderPrefs = {
   /** 알림 본문에 약 이름을 보인다. 끄면 "약 2개 · 식후 30분"처럼 보낸다. */
   showMedNames: boolean;
+  /** 새로 만드는 알림의 때별 시각 ("08:30"). 시각 맞추기 화면에서 정한다. 없으면 SLOTS의 시각. 예전 저장본에는 없다. */
+  defaultTimes?: Partial<Record<SlotKey, string>>;
 };
 
 const prefsStore = createStore<ReminderPrefs>('reminder-prefs.v1', { showMedNames: true });
@@ -83,6 +85,24 @@ export const useReminderPrefs = prefsStore.use;
 /** 알림에 약 이름 보이기. 바꾼 뒤 rescheduleAll로 예약한 알림 문구도 바꾼다. */
 export function setShowMedNames(showMedNames: boolean) {
   return prefsStore.set((p) => ({ ...p, showMedNames }));
+}
+
+/** 새로 만드는 알림도 이 시각으로 시작하게 한다. null이면 처음 시각(SLOTS)으로 되돌린다. */
+export function setDefaultTimes(defaultTimes: Partial<Record<SlotKey, string>> | null) {
+  return prefsStore.set((p) => {
+    const next = { ...p };
+    if (defaultTimes && Object.keys(defaultTimes).length > 0) next.defaultTimes = defaultTimes;
+    else delete next.defaultTimes;
+    return next;
+  });
+}
+
+const isTime = (time: unknown): time is string => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+
+/** 새 알림의 때별 시각. 시각 맞추기에서 정해 둔 것이 있으면 그것, 없으면 SLOTS의 시각. */
+export function defaultSlotTime(key: SlotKey, defaultTimes = prefsStore.get().defaultTimes): string {
+  const saved = defaultTimes?.[key];
+  return isTime(saved) ? saved : SLOTS.find((s) => s.key === key)!.time;
 }
 
 /**
@@ -108,7 +128,7 @@ export function defaultReminder(group: MedGroup): Reminder {
   const on = slotsFor(perDay, basis);
   return {
     groupId: group.id,
-    slots: SLOTS.map((s) => ({ key: s.key, time: s.time, on: on.includes(s.key) })),
+    slots: SLOTS.map((s) => ({ key: s.key, time: defaultSlotTime(s.key), on: on.includes(s.key) })),
     basis,
     // 새로 만드는 알림은 오늘부터 센다 (약을 등록한 날이 아니라).
     startDate: dayKey(new Date()),
@@ -215,10 +235,98 @@ function isActiveOn(reminder: Reminder, day: string): boolean {
   return day >= reminder.startDate && (end === null || day <= end);
 }
 
+/** 약통에 남은 묶음의 알림 중 지금도 울리는 것(켠 때가 있고 기간이 안 끝난 것) */
+function liveReminders(state: State, groups: { id: string }[], today: string): Reminder[] {
+  const ids = new Set(groups.map((g) => g.id));
+  return state.reminders.filter((r) => ids.has(r.groupId) && r.slots.some((s) => s.on) && !periodEnded(r, today));
+}
+
 /** 약통에 남은 묶음의 알림 중 지금도 울리는 것(켠 때가 있고 기간이 안 끝난 것)이 있는지 */
 export function hasLiveReminder(state: State, groups: { id: string }[], today: string): boolean {
-  const ids = new Set(groups.map((g) => g.id));
-  return state.reminders.some((r) => ids.has(r.groupId) && r.slots.some((s) => s.on) && !periodEnded(r, today));
+  return liveReminders(state, groups, today).length > 0;
+}
+
+/** 시각 맞추기 화면의 때 하나(아침 등)와 그 때를 켠 묶음들 */
+export type TimeGroup = {
+  key: SlotKey;
+  label: string;
+  /** 그 때를 켠 묶음과 지금 시각. 이른 시각부터, 같으면 약통 순서대로. */
+  members: { groupId: string; time: string; basis: string }[];
+  /** 처음 고를 시각: 가장 많은 묶음이 쓰는 시각. 같으면 하루 안에서 이른 것 (새벽 자기 전 약은 늦은 것으로 친다). */
+  suggested: string;
+  /** 묶음마다 시각이 달라 나뉘어 있는지 */
+  split: boolean;
+};
+
+/**
+ * 때별로 지금도 울리는 알림의 묶음과 시각. 그 때를 켠 묶음이 하나도 없는 때는 뺀다.
+ * 기간이 끝났거나 약통에서 지운 묶음의 알림은 맞출 일이 없어 뺀다.
+ */
+export function timeGroups(state: State, groups: { id: string }[], today: string): TimeGroup[] {
+  const order = new Map(groups.map((g, i) => [g.id, i]));
+  const live = liveReminders(state, groups, today);
+  const result: TimeGroup[] = [];
+  for (const { key, label } of SLOTS) {
+    const members = live
+      .flatMap((r) =>
+        r.slots.filter((s) => s.key === key && s.on).map((s) => ({ groupId: r.groupId, time: s.time, basis: r.basis })),
+      )
+      .sort(
+        (a, b) =>
+          orderOf(key, a.time).localeCompare(orderOf(key, b.time)) || order.get(a.groupId)! - order.get(b.groupId)!,
+      );
+    if (members.length === 0) continue;
+    const counts = new Map<string, number>();
+    members.forEach((m) => counts.set(m.time, (counts.get(m.time) ?? 0) + 1));
+    // members가 이른 시각부터라 같은 수면 먼저 나온(이른) 시각이 남는다.
+    let suggested = members[0].time;
+    counts.forEach((n, time) => {
+      if (n > counts.get(suggested)!) suggested = time;
+    });
+    result.push({ key, label, members, suggested, split: counts.size > 1 });
+  }
+  return result;
+}
+
+/** 때 하나를 이 시각으로 맞출 묶음들 */
+export type TimeAlignment = { key: SlotKey; time: string; groupIds: string[] };
+
+/**
+ * 고른 묶음의 그 때 시각만 바꾼다. 켜고 끔·복용 기준·기간·소리·다시 묻기는 그대로 둔다.
+ * 실제로 시각이 바뀐 알림만 updatedAt을 새로 적어 두 기기 동기화에서 이 변경이 이기게 한다.
+ * 먹었다는 표시는 "묶음:때"로 적어 두어 시각이 바뀌어도 그대로 남는다.
+ */
+export function applyTimeAlignment(
+  reminders: Reminder[],
+  changes: TimeAlignment[],
+  updatedAt: string,
+): { reminders: Reminder[]; changed: number } {
+  let changed = 0;
+  const next = reminders.map((reminder) => {
+    let touched = false;
+    const slots = reminder.slots.map((slot) => {
+      const change = changes.find((c) => c.key === slot.key && c.groupIds.includes(reminder.groupId));
+      if (!change || !slot.on || !isTime(change.time) || slot.time === change.time) return slot;
+      touched = true;
+      return { ...slot, time: change.time };
+    });
+    if (!touched) return reminder;
+    changed++;
+    return { ...reminder, slots, updatedAt };
+  });
+  return { reminders: next, changed };
+}
+
+/** 시각 맞추기: 한 번에 저장하고 기록을 하나 남긴다. 바뀐 알림 수를 돌려준다 (예약은 부른 쪽에서 맞춘다). */
+export async function alignReminderTimes(changes: TimeAlignment[]): Promise<number> {
+  let changed = 0;
+  await store.set((s) => {
+    const result = applyTimeAlignment(s.reminders, changes, new Date().toISOString());
+    changed = result.changed;
+    return result.changed > 0 ? { ...s, reminders: result.reminders } : s;
+  });
+  if (changed > 0) await logEvent('reminder', '복약 알림 시각을 맞췄어요');
+  return changed;
 }
 
 const takenKey = (groupId: string, slot: SlotKey) => `${groupId}:${slot}`;

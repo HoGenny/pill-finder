@@ -20,7 +20,7 @@ import {
   useRecalls,
   wholeRecall,
 } from '@/lib/recalls';
-import { setShowMedNames, useReminderPrefs } from '@/lib/reminders';
+import { hasLiveReminder, setShowMedNames, useReminderPrefs, useReminders } from '@/lib/reminders';
 import { dayKey } from '@/lib/store';
 
 const ICONS: Record<HistoryItem['kind'], IconName> = {
@@ -187,10 +187,17 @@ function RecallCard() {
   );
 }
 
-/** 이 기기의 알림 설정: 잠금 화면 복약 알림에 약 이름을 보일지 (회수 공지 알림은 따로다) */
+/**
+ * 이 기기의 알림 설정: 잠금 화면 복약 알림에 약 이름을 보일지 (회수 공지 알림은 따로다).
+ * 지금 울리는 복약 알림이 있으면 때별 시각을 맞추는 화면으로도 이어 준다.
+ */
 function NotificationSettings() {
   const theme = useTheme();
   const { showMedNames } = useReminderPrefs();
+  const groups = useCabinet();
+  const reminders = useReminders();
+  const [today] = useToday();
+  const live = hasLiveReminder(reminders, groups, today);
   const change = (value: boolean) => {
     // 이미 예약한 알림 문구도 바꾼다.
     setShowMedNames(value)
@@ -198,16 +205,33 @@ function NotificationSettings() {
       .catch((error) => console.warn('알림 설정 저장 실패', error));
   };
   return (
-    <View style={[styles.card, styles.setting, { backgroundColor: theme.backgroundElement }]}>
-      <View style={styles.text}>
-        <ThemedText style={styles.title}>복약 알림에 약 이름 보이기</ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.small}>
-          {showMedNames
-            ? '잠금 화면 알림에도 약 이름이 보일 수 있어요'
-            : "약 이름 대신 '약 2개 · 식후 30분'처럼 보여요"}
-        </ThemedText>
+    <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
+      <View style={styles.setting}>
+        <View style={styles.text}>
+          <ThemedText style={styles.title}>복약 알림에 약 이름 보이기</ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.small}>
+            {showMedNames
+              ? '잠금 화면 알림에도 약 이름이 보일 수 있어요'
+              : "약 이름 대신 '약 2개 · 식후 30분'처럼 보여요"}
+          </ThemedText>
+        </View>
+        <Toggle label="복약 알림에 약 이름 보이기" value={showMedNames} onChange={change} />
       </View>
-      <Toggle label="복약 알림에 약 이름 보이기" value={showMedNames} onChange={change} />
+      {live && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="때마다 알림 시각을 하나로 맞춰요"
+          onPress={() => router.push('/reminder-times')}
+          style={({ pressed }) => [
+            styles.setting,
+            { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border, opacity: pressed ? 0.6 : 1 },
+          ]}>
+          <View style={styles.text}>
+            <ThemedText style={styles.title}>복약 알림 시각 맞추기</ThemedText>
+          </View>
+          <Icon name="chevron" size={16} color={theme.textSecondary} strokeWidth={2.2} />
+        </Pressable>
+      )}
     </View>
   );
 }
