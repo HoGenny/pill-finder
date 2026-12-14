@@ -9,7 +9,7 @@ import { startAuth, useAuth } from '@/lib/auth';
 import { useCabinet } from '@/lib/cabinet';
 import { checkLocation } from '@/lib/location';
 import { onboarding } from '@/lib/onboarding';
-import { rescheduleAll, startNotifications } from '@/lib/notifications';
+import { refreshSchedule, rescheduleAll, startNotifications } from '@/lib/notifications';
 import { registerRecallTask } from '@/lib/recall-task';
 import { checkRecalls, notifyNew } from '@/lib/recalls';
 import { setAfterPull } from '@/lib/sync';
@@ -43,9 +43,12 @@ export default function RootLayout() {
     startAuth();
     checkRecalls();
     registerRecallTask();
-    // 앱으로 돌아올 때마다 회수 목록 확인 (12시간에 한 번만 실제로 받는다)
+    // 앱으로 돌아올 때마다 회수 목록 확인 (12시간에 한 번만 실제로 받는다).
+    // 복약 알림도 다시 채운다: iOS 예약 한도로 며칠치만 잡혀 있고, 그사이 알림을 허용했을 수도 있다.
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') checkRecalls();
+      if (state !== 'active') return;
+      checkRecalls();
+      refreshSchedule();
     });
     return () => sub.remove();
   }, []);

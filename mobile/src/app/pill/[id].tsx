@@ -10,7 +10,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { hasIngredientInfo, ingredientsOf } from '@/lib/interactions';
-import { lotsText, RECALL_SOURCE, recallsFor, useRecalls } from '@/lib/recalls';
+import { isRecentRecall, lotsText, RECALL_SOURCE, recallsFor, useRecalls, wholeRecall } from '@/lib/recalls';
 
 export default function PillDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -52,18 +52,37 @@ export default function PillDetailScreen() {
         <ThemedText type="subtitle">{pill.name}</ThemedText>
 
         {pill &&
-          recallsFor(pill.id, pill.name, recalls).map((recall) => (
-            <View key={recall.id} style={[styles.recall, { backgroundColor: theme.dangerSoft }]}>
-              <ThemedText style={[styles.recallTitle, { color: theme.danger }]}>
-                회수·판매중지 대상이에요{recall.orderedAt ? ` (${recall.orderedAt})` : ''}
-              </ThemedText>
-              {recall.reason ? <ThemedText style={styles.recallText}>사유: {recall.reason}</ThemedText> : null}
-              <ThemedText style={[styles.recallText, { fontWeight: 700 }]}>{lotsText(recall)}</ThemedText>
-              <ThemedText themeColor="textSecondary" style={styles.recallText}>
-                가진 약의 제조번호가 대상이면 먹지 말고 약국에 문의하세요. {RECALL_SOURCE}
-              </ThemedText>
-            </View>
-          ))}
+          recallsFor(pill.id, pill.name, recalls).map((recall) => {
+            // 알림 탭과 같은 말: 특정 제조번호만 회수면 확인을 부탁하고, 2년 지난 회수는 흐리게 '지난 회수'로.
+            const whole = wholeRecall(recall);
+            const recent = isRecentRecall(recall);
+            const color = whole && recent ? theme.danger : theme.caution;
+            return (
+              <View
+                key={recall.id}
+                style={[
+                  styles.recall,
+                  {
+                    backgroundColor: recent ? (whole ? theme.dangerSoft : theme.cautionSoft) : theme.backgroundElement,
+                  },
+                ]}>
+                <ThemedText style={[styles.recallTitle, { color: recent ? color : theme.textSecondary }]}>
+                  {recent ? '' : '지난 회수 · '}
+                  {whole ? '모든 제조번호가 회수 대상이에요' : '회수 공지가 있어요 · 제조번호를 확인하세요'}
+                </ThemedText>
+                {recall.orderedAt ? (
+                  <ThemedText themeColor="textSecondary" style={styles.recallText}>
+                    {recall.orderedAt} 회수 공표
+                  </ThemedText>
+                ) : null}
+                {recall.reason ? <ThemedText style={styles.recallText}>사유: {recall.reason}</ThemedText> : null}
+                <ThemedText style={[styles.recallText, { fontWeight: 700 }]}>{lotsText(recall)}</ThemedText>
+                <ThemedText themeColor="textSecondary" style={styles.recallText}>
+                  가진 약의 제조번호가 대상이면 먹지 말고 약국에 문의하세요. {RECALL_SOURCE}
+                </ThemedText>
+              </View>
+            );
+          })}
 
         {pill.sample && <Notice>실제 약이 아닌 예시 데이터예요.</Notice>}
 

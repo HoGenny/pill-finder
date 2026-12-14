@@ -11,7 +11,7 @@ import { ThemedText } from '@/components/themed-text';
 import { usingSampleData } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { refreshLocation, useLocation } from '@/lib/location';
-import { describe, hasPharmacyData, nearby } from '@/lib/pharmacies';
+import { describe, hasPharmacyData, isCovered, nearby } from '@/lib/pharmacies';
 import { findByPhoto, openResult } from '@/lib/photo';
 
 /** 홈 약국 카드 문구: 위치가 있으면 지금 문 연 가장 가까운 약국 */
@@ -20,7 +20,10 @@ function nearestPharmacyText(location: ReturnType<typeof useLocation>): string {
   if (location.status !== 'granted') return '위치를 허용하면 찾아 드려요';
   if (!location.coords) return '내 위치를 찾고 있어요';
   const [first] = nearby(location.coords.lat, location.coords.lon, new Date(), { filters: ['open'], limit: 1 });
-  return first ? `${first.pharmacy.name} · ${describe(first)}` : '5km 안에 지금 문 연 약국이 없어요';
+  if (first) return `${first.pharmacy.name} · ${describe(first)}`;
+  // 한국 밖이면 약국 정보가 없다.
+  if (!isCovered(location.coords.lat, location.coords.lon)) return '대한민국 약국만 찾을 수 있어요';
+  return '5km 안에 지금 문 연 약국이 없어요';
 }
 
 function Card({

@@ -35,6 +35,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 - 알약 한 알을 밝은 곳에 놓고 찍으면 가능성이 높은 후보를 보여 드려요.
 - 사진 인식은 기기 안에서 이루어지고, 사진은 서버로 보내지 않아요.
 - 지금은 904종을 알아봐요. 처음 보는 약은 비슷한 다른 약으로 나올 수 있으니 각인과 모양을 꼭 함께 확인해 주세요.
+- 사진에 각인 글자가 또렷이 찍히면 기기 안에서 글자를 읽어 2만 5천여 종 전체에서도 찾아봐요.
 
 
 ■ 사진이 없어도 모양·색·각인으로
@@ -52,7 +53,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 
 ■ 약봉투만 찍으면 내 약통 정리 끝
 - 약봉투를 찍으면 약 이름과 복용법을 읽어 내 약통에 담아 드려요.
-- 내 약통에 있는 약이 회수·판매중지되면 알려 드려요.
+- 알림을 허용하면 내 약통에 있는 약이 회수·판매중지됐을 때 알려 드려요.
 
 
 ■ 깜빡해도 한 번 더, 복약 알림
@@ -63,6 +64,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 ■ 지금 문 연 약국 찾기
 - 가까운 약국을 영업 중·심야·휴일로 나눠 보여 드려요.
 - 고른 약국까지 바로 길을 찾을 수 있어요.
+- 대한민국 약국 정보만 담고 있어요.
 
 
 ■ 로그인 없이 바로 시작
@@ -127,13 +129,13 @@ Apple은 이름·부제·키워드를 합쳐서 검색에 쓴다. 이름과 부�
 ```
 Alrok helps users identify pills and manage their medications. All features work without signing in.
 
-- Photo search: tap the camera button and take or choose a photo of a single pill. Recognition runs on-device with a Core ML model; photos are not uploaded. It currently recognizes 904 pills, so the results screen also offers search by shape, color and imprint.
+- Photo search: tap the camera button and take or choose a photo of a single pill. Recognition runs on-device with a Core ML model; photos are not uploaded. The model currently recognizes 904 pills. When the imprint text on the pill is legible, the app also reads it on-device (Apple Vision) and searches all 25,532 MFDS pills. The results screen also offers search by shape, color and imprint.
 - Search by imprint/shape/color: Home > "모양·색·각인".
 - Interaction check: Home > "같이 먹어도 될까?" uses the Korean MFDS DUR data.
-- Nearby pharmacies: the 약국 tab uses location only while the app is in use. Pharmacy data covers South Korea only, so outside Korea the list shows distant pharmacies.
-- Medication reminders use local notifications.
+- Nearby pharmacies: the 약국 tab uses location only while the app is in use. Pharmacy data covers South Korea only. Outside Korea (no pharmacy within 50 km) the tab shows a notice that only Korean pharmacies are included. In Korea it lists pharmacies within 5 km with open now / late night / holiday filters, and if there is none within 5 km it shows the 10 nearest. If you can simulate a location, Seoul (37.5663, 126.9779) shows the full list.
+- Medication reminders and recall alerts use local notifications, only if the user allows notifications.
 
-Sign in (optional) only backs up the user's medicine cabinet. You can test it with Sign in with Apple; Kakao login needs a Korean Kakao account. Account deletion: Settings > 계정 삭제.
+Sign in (optional) only backs up the user's medicine cabinet. You can test it with Sign in with Apple; Kakao login needs a Korean Kakao account. Account deletion: Home > person icon (top right) > 계정 삭제 at the bottom of the settings screen (visible after signing in).
 
 Alrok is an information and reminder tool. It does not diagnose, prescribe, sell medicine, or connect users with medical providers. All drug, interaction, recall and pharmacy information comes from public government open data (Korean Ministry of Food and Drug Safety and National Medical Center, data.go.kr), and every result screen tells users to confirm with a pharmacist or doctor. The photo model was trained on a public dataset provided by NIA (AI Hub), and the app states how many pills it recognizes.
 ```
@@ -154,6 +156,7 @@ Alrok is an information and reminder tool. It does not diagnose, prescribe, sell
 | 연락처 정보 > 이름 (닉네임. Apple·카카오 이름이 처음에 채워진다) | 로그인할 때 | 예 | 아니요 | 앱 기능 |
 | 연락처 정보 > 이메일 주소 | 로그인할 때 | 예 | 아니요 | 앱 기능 |
 | 식별자 > 사용자 ID | 로그인할 때 | 예 | 아니요 | 앱 기능 |
+| 사용자 콘텐츠 > 사진 또는 비디오 (카카오 프로필 사진 주소. 카카오 콘솔에서 프로필 사진 동의 항목을 끄면 이 줄은 뺀다) | 카카오로 로그인할 때, 카카오가 제공하는 경우 | 예 | 아니요 | 앱 기능 |
 
 - 위치, 사진, 카메라는 기기 안에서만 쓰고 보내지 않으므로 "수집"에 넣지 않는다.
 - 광고·분석 도구가 없으므로 추적은 "아니요".

@@ -18,7 +18,6 @@ import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { completeSignup, getAuth, signOut, useAuth } from '@/lib/auth';
-import { ensurePermission } from '@/lib/notifications';
 
 type Doc = 'terms' | 'privacy' | 'health';
 const REQUIRED: { key: Doc; label: string }[] = [
@@ -46,7 +45,6 @@ export default function SignupScreen() {
   const auth = useAuth();
   const [nickname, setNickname] = useState(auth.status === 'needsSignup' ? auth.suggestedName : '');
   const [agreed, setAgreed] = useState<Record<Doc, boolean>>({ terms: false, privacy: false, health: false });
-  const [reminders, setReminders] = useState(true);
   const [saving, setSaving] = useState(false);
 
   // 가입을 마치지 않고 화면을 나가면 로그인도 되돌린다 (동의 없이 계정에 저장하지 않도록).
@@ -63,21 +61,19 @@ export default function SignupScreen() {
 
   const name = nickname.trim();
   const allRequired = REQUIRED.every((d) => agreed[d.key]);
-  const all = allRequired && reminders;
   const canSubmit = name.length > 0 && allRequired && !saving;
   const providerName = auth.provider === 'kakao' ? '카카오' : 'Apple';
 
   function toggleAll() {
-    const next = !all;
+    const next = !allRequired;
     setAgreed({ terms: next, privacy: next, health: next });
-    setReminders(next);
   }
 
   async function submit() {
     setSaving(true);
     try {
-      await completeSignup({ nickname: name, reminderOptIn: reminders });
-      if (reminders) await ensurePermission();
+      // 복약 알림은 따로 동의받지 않는다: 알림을 처음 켤 때 기기의 알림 권한을 묻고, 끄고 켜는 것도 알림 화면에서 한다.
+      await completeSignup({ nickname: name });
       if (router.canGoBack()) router.back();
     } catch (err) {
       Alert.alert('가입하지 못했어요', err instanceof Error ? err.message : '잠시 뒤에 다시 해 주세요.');
@@ -138,10 +134,10 @@ export default function SignupScreen() {
         <View style={[styles.consents, { backgroundColor: theme.backgroundElement }]}>
           <Pressable
             accessibilityRole="checkbox"
-            accessibilityState={{ checked: all }}
+            accessibilityState={{ checked: allRequired }}
             onPress={toggleAll}
             style={[styles.allRow, { borderColor: theme.border }]}>
-            <Checkbox checked={all} />
+            <Checkbox checked={allRequired} />
             <ThemedText style={styles.allLabel}>전체 동의</ThemedText>
           </Pressable>
           {REQUIRED.map((doc) => (
@@ -169,20 +165,6 @@ export default function SignupScreen() {
               </Pressable>
             </View>
           ))}
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: reminders }}
-            accessibilityLabel="선택 복약 알림 받기"
-            onPress={() => setReminders((r) => !r)}
-            style={[styles.row, styles.rowMain]}>
-            <Checkbox checked={reminders} />
-            <ThemedText style={styles.rowLabel}>
-              <ThemedText themeColor="textSecondary" style={[styles.rowLabel, styles.required]}>
-                선택{' '}
-              </ThemedText>
-              복약 알림 받기
-            </ThemedText>
-          </Pressable>
         </View>
       </ScrollView>
 

@@ -149,10 +149,14 @@ export default function SettingsScreen() {
   const signedIn = auth.status === 'signedIn';
 
   function confirmSignOut() {
-    Alert.alert('로그아웃할까요?', '이 기기에 저장된 내 약통과 알림은 그대로 남아요.', [
-      { text: '취소', style: 'cancel' },
-      { text: '로그아웃', onPress: () => signOut() },
-    ]);
+    Alert.alert(
+      '로그아웃할까요?',
+      '이 기기에 저장된 내 약통과 알림은 그대로 남아요. 다른 계정으로 로그인하면 그 계정의 내용으로 바뀌어요.',
+      [
+        { text: '취소', style: 'cancel' },
+        { text: '로그아웃', onPress: () => signOut() },
+      ],
+    );
   }
 
   function confirmClear() {

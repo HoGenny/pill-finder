@@ -142,6 +142,30 @@ export function nearby(
   return found.sort((a, b) => a.meters - b.meters).slice(0, limit);
 }
 
+/** 가장 가까운 약국이 이보다 멀면 약국 정보가 없는 곳(한국 밖)으로 본다. 연평도·가거도 같은 섬(약 75km)까지 안쪽으로 든다. */
+export const COVERAGE_RADIUS = 80_000;
+
+/** 거리와 상관없이 가장 가까운 약국 limit곳 (필터 없음). 반경 안이 비었을 때 넓혀 보여 줄 때 쓴다. */
+export function closest(lat: number, lon: number, now: Date, limit = 10): Nearby[] {
+  const found: { pharmacy: Pharmacy; meters: number }[] = [];
+  for (const pharmacy of all()) {
+    const meters = distance(lat, lon, pharmacy.lat, pharmacy.lon);
+    if (found.length < limit || meters < found[found.length - 1].meters) {
+      found.push({ pharmacy, meters });
+      found.sort((a, b) => a.meters - b.meters);
+      if (found.length > limit) found.pop();
+    }
+  }
+  return found.map(({ pharmacy, meters }) => ({ pharmacy, meters, status: statusAt(pharmacy, now) }));
+}
+
+/** 이 위치 근처(COVERAGE_RADIUS 안)에 약국 정보가 하나라도 있는지. 한국 밖이면 false. */
+export function isCovered(lat: number, lon: number): boolean {
+  // 쓰시마(일본) 북쪽은 부산에서 60km 안이라 반경만으로는 못 가른다. 이 네모 안에는 한국 땅이 없다.
+  if (lat > 34 && lat < 34.8 && lon > 129.1 && lon < 129.6) return false;
+  return all().some((p) => distance(lat, lon, p.lat, p.lon) <= COVERAGE_RADIUS);
+}
+
 /** "350m · 22:00까지" / "1.1km · 09:00에 열어요" / "1.1km · 오늘 쉬어요" */
 export function describe({ meters, status }: Nearby): string {
   let when = '오늘 영업 끝';

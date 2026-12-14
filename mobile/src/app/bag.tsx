@@ -70,7 +70,8 @@ export default function BagScreen() {
     try {
       const boxes = await recognizeText(uri);
       const found = parseBag(joinRows(boxes), pillIndex());
-      setRows(found.map((m) => ({ ...m, id: newId(), checked: true })));
+      // 함량이 다를 수 있는 약은 확인하고 고르도록 체크를 꺼 둔다.
+      setRows(found.map((m) => ({ ...m, id: newId(), checked: !m.uncertain })));
       setFoundCount(found.length);
     } catch {
       setRows([]);
@@ -105,15 +106,22 @@ export default function BagScreen() {
 
   const saveEdit = (med: Med) => {
     if (editing === 'new') setRows((r) => [...r, { ...med, id: newId(), checked: true }]);
-    else setRows((r) => r.map((row) => (row.id === med.id ? { ...med, checked: row.checked } : row)));
+    // 고쳐 저장하면 확인한 것으로 보고 함량 확인 표시를 지운다.
+    else
+      setRows((r) =>
+        r.map((row) =>
+          row.id === med.id ? { ...med, uncertain: undefined, checked: row.checked || !!row.uncertain } : row,
+        ),
+      );
     setEditing(null);
   };
 
   const checked = rows.filter((r) => r.checked);
+  const anyUncertain = rows.some((r) => r.uncertain);
 
   const register = async () => {
     const group = await addGroup(
-      checked.map(({ checked: _, ...med }) => med),
+      checked.map(({ checked: _, uncertain: __, ...med }) => med),
       foundCount > 0 ? 'bag' : 'manual',
     );
     // 내 약통으로 돌아간 뒤, 바로 복약 알림을 만들 수 있게 알림 화면을 연다.
@@ -181,7 +189,9 @@ export default function BagScreen() {
                 </ThemedText>
                 <ThemedText themeColor="textSecondary" style={styles.caption}>
                   {foundCount > 0
-                    ? '잘못 읽은 곳이 있으면 눌러서 고쳐 주세요'
+                    ? anyUncertain
+                      ? '함량 확인이 필요한 약은 체크를 꺼 뒀어요. 약봉투와 같은지 보고 골라 주세요'
+                      : '잘못 읽은 곳이 있으면 눌러서 고쳐 주세요'
                     : rows.length > 0
                       ? '등록할 약을 확인해 주세요'
                       : '다시 찍거나 약을 직접 추가해 주세요'}
@@ -219,6 +229,11 @@ export default function BagScreen() {
                     <Checkbox checked={row.checked} />
                     <View style={styles.rowText}>
                       <ThemedText style={styles.rowName}>{shortName(row.name)}</ThemedText>
+                      {row.uncertain && (
+                        <ThemedText style={[styles.caption, { color: theme.caution, fontWeight: 700 }]}>
+                          함량 확인 필요 · 약봉투와 다르면 수정을 눌러 주세요
+                        </ThemedText>
+                      )}
                       <ThemedText themeColor="textSecondary" style={styles.caption}>
                         {describeDosage(row)}
                       </ThemedText>
@@ -240,7 +255,7 @@ export default function BagScreen() {
 
             <View style={styles.footer}>
               <ThemedText themeColor="textSecondary" style={styles.caption}>
-                사진은 저장하지 않고, 읽은 내용만 이 기기에 저장해요.
+                사진은 저장하지 않아요. 읽은 내용만 내 약통에 저장해요.
               </ThemedText>
               {textRecognitionAvailable && (
                 <Pressable accessibilityRole="button" onPress={confirmRetake} hitSlop={8}>

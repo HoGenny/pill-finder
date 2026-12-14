@@ -64,9 +64,12 @@ function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] 
   const theme = useTheme();
   const [meds, setMeds] = useState(initial);
   const [adding, setAdding] = useState(false);
-  const { findings, unknown } = checkMeds(meds);
+  const { findings, known, unknown } = checkMeds(meds);
   const tabooCount = findings.filter((f) => f.kind === 'taboo').length;
   const enough = meds.length >= 2;
+  // 성분 정보가 있는 약끼리만 비교할 수 있다. 2개가 안 되면 "없어요"라고 말하지 않는다.
+  const comparable = known.length >= 2;
+  const unknownNames = unknown.map((m) => shortName(m.name)).join(', ');
 
   const remove = (med: CheckedMed) => setMeds((list) => list.filter((m) => m !== med));
   const included = new Set(meds.map(medKey));
@@ -129,12 +132,30 @@ function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] 
           <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
             <ThemedText style={styles.cardTitle}>약을 2개 이상 넣어 주세요</ThemedText>
             <ThemedText themeColor="textSecondary" style={styles.body}>
-              함께 먹는 약을 모두 넣으면 같이 먹으면 안 되는 조합과 겹치는 성분을 찾아 드려요.
+              함께 먹는 약을 모두 넣으면 병용금기 조합과 겹치는 성분을 찾아 드려요.
             </ThemedText>
+          </View>
+        ) : !comparable ? (
+          <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
+            <ThemedText style={styles.cardTitle}>성분 정보가 있는 약이 2개 이상이어야 확인할 수 있어요</ThemedText>
+            {unknown.length > 0 && (
+              <ThemedText themeColor="textSecondary" style={styles.body}>
+                {josa(unknownNames, '은', '는')} 성분 정보가 없어 확인하지 못했어요. 약 이름을 검색해서 다시 넣어
+                보세요.
+              </ThemedText>
+            )}
           </View>
         ) : (
           <>
             <Summary count={findings.length} taboo={tabooCount} />
+            {unknown.length > 0 && (
+              <View style={[styles.card, styles.tightCard, { backgroundColor: theme.cautionSoft }]}>
+                <ThemedText style={[styles.cardTitle, { color: theme.caution }]}>
+                  {unknown.length}개는 성분 정보가 없어 확인하지 못했어요
+                </ThemedText>
+                <ThemedText style={[styles.small, { color: theme.caution }]}>{unknownNames}</ThemedText>
+              </View>
+            )}
             {findings.map((finding, i) => (
               <FindingCard key={i} finding={finding} />
             ))}
@@ -148,12 +169,6 @@ function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] 
               </View>
             )}
           </>
-        )}
-
-        {unknown.length > 0 && (
-          <ThemedText themeColor="textSecondary" style={[styles.small, styles.unknown]}>
-            {unknown.map((m) => shortName(m.name)).join(', ')}은(는) 성분 정보가 없어 확인하지 못했어요.
-          </ThemedText>
         )}
 
         <ThemedText themeColor="textSecondary" style={styles.disclaimer}>
@@ -275,7 +290,7 @@ function Summary({ count, taboo }: { count: number; taboo: number }) {
   const theme = useTheme();
   const tone =
     taboo > 0
-      ? { color: theme.danger, background: theme.dangerSoft, text: `같이 먹으면 안 되는 조합 ${taboo}건` }
+      ? { color: theme.danger, background: theme.dangerSoft, text: `병용금기 조합 ${taboo}건` }
       : count > 0
         ? { color: theme.caution, background: theme.cautionSoft, text: `주의가 필요한 조합 ${count}건` }
         : { color: theme.safe, background: theme.safeSoft, text: '확인된 주의 조합이 없어요' };
@@ -308,17 +323,29 @@ function joinAnd(names: string[]): string {
   return `${josa(names.slice(0, -1).join(', '), '과', '와')} ${names.at(-1)}`;
 }
 
-function describe(finding: Finding): { tag: string; title: string; body: string } {
+/**
+ * 용량이나 상황 조건이 붙은 금기 사유 (예: "methotrexate ≥ 15mg/주에 한해 금기", "병용이 필요한 경우 …").
+ * "투여 중 및 종료 후 2주 간 금기"는 오히려 더 넓은 금기라 여기에 넣지 않는다.
+ */
+const CONDITIONAL = /한해|할\s*경우|한\s*경우|\d\s*mg|고용량/;
+
+type Description = { tag: string; title: string; body: string; reason?: string; advice?: string };
+
+function describe(finding: Finding): Description {
   const [a, b] = finding.meds.map((m) => shortName(m.name));
   switch (finding.kind) {
     case 'taboo': {
       const [x, y] = finding.ingredients;
+      // 식약처 사유는 고치지 않고 그대로 보여 준다. 앞의 "- "와 따옴표만 뗀다.
+      const reason = finding.reason.replace(/^[\s"'-]+/, '').trim();
       return {
         tag: '병용금기',
-        title: `${josa(x, '과', '와')} ${josa(y, '은', '는')} 같이 먹으면 안 돼요`,
-        body: `${joinAnd([a, b])}에 든 성분이 식약처가 정한 병용금기 조합이에요.${
-          finding.reason ? ` 함께 먹으면 ${finding.reason.replace(/\s*위험$/, '')} 위험이 있어요.` : ''
+        title: `${josa(x, '과', '와')} ${josa(y, '은', '는')} ${
+          CONDITIONAL.test(reason) ? '함께 쓸 때 조건이 있는 병용금기예요' : '식약처 병용금기 성분 조합이에요'
         }`,
+        body: `${joinAnd([a, b])}에 든 성분이 식약처 병용금기 조합에 있어요.`,
+        reason: reason ? `식약처 금기 사유: ${reason}` : undefined,
+        advice: '처방받은 약이라면 임의로 끊지 말고 처방한 의사나 약사에게 먼저 물어보세요.',
       };
     }
     case 'duplicate': {
@@ -342,7 +369,7 @@ function describe(finding: Finding): { tag: string; title: string; body: string 
 
 function FindingCard({ finding }: { finding: Finding }) {
   const theme = useTheme();
-  const { tag, title, body } = describe(finding);
+  const { tag, title, body, reason, advice } = describe(finding);
   const danger = finding.kind === 'taboo';
   return (
     <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
@@ -353,6 +380,12 @@ function FindingCard({ finding }: { finding: Finding }) {
       />
       <ThemedText style={styles.cardTitle}>{title}</ThemedText>
       <ThemedText style={styles.body}>{body}</ThemedText>
+      {reason && (
+        <ThemedText themeColor="textSecondary" style={styles.body}>
+          {reason}
+        </ThemedText>
+      )}
+      {advice && <ThemedText style={[styles.body, styles.advice]}>{advice}</ThemedText>}
       <View style={styles.medRows}>
         {finding.meds.map((med) => {
           const pill = med.pillId ? findPill(med.pillId) : undefined;
@@ -477,6 +510,9 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 18,
   },
+  advice: {
+    fontWeight: 600,
+  },
   medRows: {
     gap: 8,
     paddingTop: 4,
@@ -498,9 +534,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: 700,
-  },
-  unknown: {
-    paddingHorizontal: 4,
   },
   disclaimer: {
     paddingTop: 12,

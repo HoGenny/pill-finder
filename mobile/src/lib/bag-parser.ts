@@ -22,6 +22,8 @@ export type FoundMed = {
   days?: number;
   /** 예: "식후 30분" */
   timing?: string;
+  /** 약봉투의 함량과 맞는 약을 찾지 못해 함량이 다를 수 있는 약. 검토 화면에서 확인을 받는다. */
+  uncertain?: boolean;
 };
 
 /** 사진 전체의 기울기: 긴 글줄들의 기울기 중앙값. 짧은 칸("1", "3")은 기울기가 부정확해서 뺀다. */
@@ -101,9 +103,32 @@ function compact(text: string): { compacted: string; origin: number[] } {
   return { compacted, origin };
 }
 
-type NameMatch = { pill: NamedPill; rest: string };
+/** before: 약 이름 앞 글자(줄 번호 등), after: 약 이름 뒤 글자(먹는 법이 적힌 칸) */
+type NameMatch = { pill: NamedPill; before: string; after: string; uncertain?: boolean };
 
-/** 한 줄에서 약 이름을 찾고, 이름을 뺀 나머지 글자(먹는 법이 적힌 칸)를 돌려준다. */
+/**
+ * 함량 표기: "10mg", "0.5mg", "5/50mg", "100μg", "0.1%".
+ * 글자 인식이 0을 O로 읽는 경우("1Omg")도 함량으로 본다. 소문자로 바꾼 글자에 쓴다.
+ */
+const STRENGTH = /\d[\do]*(?:\.\d+)?(?:\/\d[\do]*(?:\.\d+)?)*\s*(?:mg|μg|mcg|ml|iu|g|%)/g;
+
+/** 줄에서 처음 나오는 함량을 이름 키 모양("10mg", "25mg")으로 돌려준다. */
+function strengthOf(text: string): string | undefined {
+  const m = text.match(STRENGTH);
+  return m ? m[0].replace(/o/g, '0').replace(/[\s.]/g, '') : undefined;
+}
+
+/** 키 안에 함량이 숫자 경계에 맞게 들어 있는지. "25mg" 안의 "5mg"는 다른 함량이다. */
+function hasStrength(key: string, strength: string): boolean {
+  let at = key.indexOf(strength);
+  while (at >= 0) {
+    if (at === 0 || !/\d/.test(key[at - 1])) return true;
+    at = key.indexOf(strength, at + 1);
+  }
+  return false;
+}
+
+/** 한 줄에서 약 이름을 찾고, 이름 앞뒤의 글자를 따로 돌려준다. */
 function matchName(line: string, index: PillIndex): NameMatch | null {
   const text = unifyUnits(line);
   const { compacted, origin } = compact(text);
@@ -115,36 +140,65 @@ function matchName(line: string, index: PillIndex): NameMatch | null {
     if (at < 0) continue;
     const start = origin[at];
     const end = origin[at + key.length - 1] + 1;
-    return { pill: index.byKey.get(key)!, rest: text.slice(0, start) + ' ' + text.slice(end) };
+    return { pill: index.byKey.get(key)!, before: text.slice(0, start), after: text.slice(end) };
   }
 
-  // 2) 약봉투에 함량 없이 "우루사정"처럼만 적힌 경우: 그 이름으로 시작하는 약 중 가장 짧은 것
+  // 2) 약봉투에 "우루사정"처럼 이름만 있거나, 데이터와 함량이 다르게 적힌 경우: 그 이름으로 시작하는 약 가운데
+  //    약봉투의 함량이 든 것, 없으면 가장 짧은 것. 함량을 맞추지 못했으면 확인이 필요하다고 표시한다.
   const head = compacted.match(/^[^\d\s]*?[가-힣a-z]+(정|캡슐|환)/);
   if (head && head[0].length >= MIN_KEY_LENGTH) {
     const prefix = head[0];
-    let best: string | undefined;
-    for (const key of index.keys) {
-      if (key.startsWith(prefix) && (!best || key.length < best.length)) best = key;
-    }
+    const end = origin[prefix.length - 1] + 1;
+    const rest = text.slice(end);
+    const strength = strengthOf(rest);
+    const candidates = index.keys.filter((key) => key.startsWith(prefix));
+    const shortest = (keys: string[]) =>
+      keys.reduce<string | undefined>((a, k) => (!a || k.length < a.length ? k : a), undefined);
+    const exact = strength
+      ? shortest(candidates.filter((key) => hasStrength(key.slice(prefix.length), strength)))
+      : undefined;
+    const best = exact ?? shortest(candidates);
     if (best) {
-      const end = origin[prefix.length - 1] + 1;
-      return { pill: index.byKey.get(best)!, rest: text.slice(end) };
+      // 함량이 적혀 있는데 맞는 약이 없거나, 함량 없이 이름만 있는데 함량이 여럿이면 확실하지 않다.
+      const uncertain = !exact && (strength !== undefined || candidates.length > 1);
+      return { pill: index.byKey.get(best)!, before: '', after: rest, uncertain };
     }
   }
   return null;
 }
 
-const TIMING = /(식전|식후|식간|취침\s*전|공복)\s*(\d+\s*분)?/;
+/** 복용 때. 약봉투 표기("취침전", "식후즉시", "식전 1시간")를 알림 기준과 같은 모양으로 맞춘다. */
+const TIMING = /(식후\s*즉시|취침\s*(?:전|시)|자기\s*전|식전|식후|식간|공복)(?:\s*(\d+)\s*(분|시간))?/;
 
 function parseTiming(text: string): string | undefined {
   const m = text.match(TIMING);
   if (!m) return undefined;
-  return m[2] ? `${m[1].replace(/\s/g, ' ')} ${m[2].replace(/\s/g, '')}` : m[1];
+  const base = m[1].replace(/\s/g, '');
+  if (base === '식후즉시') return '식후 즉시';
+  if (base.startsWith('취침') || base.startsWith('자기')) return '취침 전';
+  return m[2] ? `${base} ${m[2]}${m[3]}` : base;
 }
 
-function parseDosage(rest: string): Pick<FoundMed, 'dose' | 'perDay' | 'days' | 'timing'> {
+/** 표 칸의 1회 양으로 받을 수 있는 수: 0.5 단위로 4정까지 */
+const isDoseAmount = (n: number) => n > 0 && n <= 4 && Number.isInteger(n * 2);
+
+/** 표 칸이 아닌 숫자: 시간("30분 전", "1시간")과 개수("9정", "2포") */
+const NOT_CELL = /\d+(?:\.\d+)?\s*(?:분|시간)(?:\s*[전후])?|\d+(?:\.\d+)?\s*(?:정|캡슐|알|포)/g;
+
+/**
+ * 함량("0.5mg", "1Omg")의 숫자를 먹는 법 숫자로 잘못 읽지 않게 지우고,
+ * 글자 인식이 숫자 옆의 0을 O로 읽은 경우를 고친다: "3O분" → "30분"
+ */
+function cleanNumbers(text: string): string {
+  return text.replace(STRENGTH, ' ').replace(/(?<=\d)o|o(?=\d)/g, '0');
+}
+
+/** 줄에서 먹는 법을 읽는다. after는 약 이름 뒤 글자, before는 약 이름 앞 글자. */
+function parseDosage(after: string, before = ''): Pick<FoundMed, 'dose' | 'perDay' | 'days' | 'timing'> {
   const result: Pick<FoundMed, 'dose' | 'perDay' | 'days' | 'timing'> = {};
-  const dose = rest.match(/1\s*회\s*(\d+(?:\.\d+)?|½|1\/2)\s*(정|캡슐|알|포)?/);
+  const rest = cleanNumbers(`${before} ${after}`);
+  // 함량을 지운 자리 뒤의 "1일", "2회"를 1회 양으로 읽지 않는다: "1회 0.5mg 1일 2회"
+  const dose = rest.match(/1\s*회\s*(1\/2|½|\d+(?:\.\d+)?)(?![\d./]|\s*[일회])\s*(정|캡슐|알|포)?/);
   if (dose) result.dose = `${dose[1] === '½' || dose[1] === '1/2' ? '0.5' : dose[1]}${dose[2] ?? '정'}`;
   const perDay = rest.match(/(?:1\s*일|하루)\s*(\d)\s*(?:회|번)/);
   if (perDay) result.perDay = Number(perDay[1]);
@@ -152,16 +206,24 @@ function parseDosage(rest: string): Pick<FoundMed, 'dose' | 'perDay' | 'days' | 
   if (days) result.days = Number(days[1] ?? days[2]);
   result.timing = parseTiming(rest);
 
-  // 표 칸만 숫자로 남은 경우: "1 3 3" → 1회 1정, 하루 3번, 3일
+  // 표 칸만 숫자로 남은 경우: "1 3 3" → 1회 1정, 하루 3번, 3일.
+  // 약 이름 뒤 글자에서 복용 때·시간·개수를 지우고, 처음으로 말이 되는 세 수를 쓴다.
+  // 뒤에 붙는 총량 칸("1 3 3 9")이나 "식사 30분 후"의 숫자는 표 칸이 아니다.
   if (!dose && !perDay && !days) {
-    const nums = (rest.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
-    if (nums.length >= 3) {
-      const [d, p, t] = nums;
-      if (d > 0 && d <= 4 && Number.isInteger(p) && p >= 1 && p <= 6 && Number.isInteger(t) && t >= 1 && t <= 180) {
-        result.dose = `${d}정`;
-        result.perDay = p;
-        result.days = t;
-      }
+    const cells = cleanNumbers(after)
+      .replace(new RegExp(TIMING.source, 'g'), ' ')
+      .replace(/½|(?<![\d.])1\/2(?![\d.])/g, ' 0.5 ')
+      .replace(NOT_CELL, ' ');
+    const nums = (cells.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const isCells = (d: number, p: number, t: number) =>
+      isDoseAmount(d) && Number.isInteger(p) && p >= 1 && p <= 6 && Number.isInteger(t) && t >= 1 && t <= 180;
+    for (let i = 0; i + 3 <= nums.length; i++) {
+      const [d, p, t] = nums.slice(i, i + 3);
+      if (!isCells(d, p, t)) continue;
+      result.dose = `${d}정`;
+      result.perDay = p;
+      result.days = t;
+      break;
     }
   }
   return result;
@@ -182,7 +244,7 @@ export function parseBag(lines: string[], index: PillIndex): FoundMed[] {
   for (const line of lines) {
     const match = matchName(line, index);
     if (!match || found.some((m) => m.pillId === match.pill.id)) continue;
-    const dosage = parseDosage(match.rest);
+    const dosage = parseDosage(match.after, match.before);
     found.push({
       pillId: match.pill.id,
       name: match.pill.name,
@@ -190,6 +252,7 @@ export function parseBag(lines: string[], index: PillIndex): FoundMed[] {
       perDay: dosage.perDay ?? shared.perDay,
       days: dosage.days ?? shared.days,
       timing: dosage.timing ?? shared.timing,
+      ...(match.uncertain && { uncertain: true }),
     });
   }
   return found;

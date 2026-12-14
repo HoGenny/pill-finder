@@ -11,7 +11,10 @@ export const SLOTS: { key: SlotKey; label: string; time: string }[] = [
   { key: 'bedtime', label: '자기 전', time: '22:00' },
 ];
 
-export const BASES = ['식전 30분', '식후 즉시', '식후 30분', '취침 전'];
+/** 복용 기준 선택지. 약봉투에 다른 표기("식전 1시간")가 있으면 그 글자를 그대로 기준으로 쓴다. */
+export const BASES = ['식전 30분', '식후 즉시', '식후 30분', '식간', '공복', '취침 전'];
+
+const DEFAULT_BASIS = '식후 30분';
 
 export const slotLabel = (key: SlotKey) => SLOTS.find((s) => s.key === key)!.label;
 
@@ -43,23 +46,31 @@ const store = createStore<State>('reminders.v1', { reminders: [], taken: {} });
 export const reminderStore = store;
 export const useReminders = store.use;
 
-/** 하루 횟수에 맞춰 켤 때: 1번 아침, 2번 아침·저녁, 3번 아침·점심·저녁, 4번 자기 전까지 */
-function slotsFor(perDay: number): SlotKey[] {
+/**
+ * 하루 횟수에 맞춰 켤 때: 1번 아침, 2번 아침·저녁, 3번 아침·점심·저녁, 4번 자기 전까지.
+ * 하루 1번 먹는 취침 전 약은 자기 전에 켠다.
+ */
+function slotsFor(perDay: number, basis?: string): SlotKey[] {
+  if (perDay <= 1 && basis === '취침 전') return ['bedtime'];
   if (perDay >= 4) return ['morning', 'noon', 'evening', 'bedtime'];
   if (perDay === 3) return ['morning', 'noon', 'evening'];
   if (perDay === 2) return ['morning', 'evening'];
   return ['morning'];
 }
 
+/** 묶음에서 가장 많이 먹는 약의 하루 횟수. 모르면 1번. */
+const groupPerDay = (group: MedGroup) => Math.max(1, ...group.meds.map((m) => m.perDay ?? 0));
+
 /** 약 묶음에 맞는 기본 알림: 하루 횟수만큼 아침부터 켜고, 복용 기준은 약봉투에 적힌 것을 쓴다. */
 export function defaultReminder(group: MedGroup): Reminder {
-  const perDay = Math.max(1, ...group.meds.map((m) => m.perDay ?? 0));
-  const on = slotsFor(perDay);
-  const timing = group.meds.find((m) => m.timing)?.timing;
+  const perDay = groupPerDay(group);
+  // 약봉투에 적힌 때가 선택지에 없는 표기여도("식전 1시간") 바꾸지 않고 그대로 쓴다.
+  const basis = group.meds.find((m) => m.timing)?.timing ?? DEFAULT_BASIS;
+  const on = slotsFor(perDay, basis);
   return {
     groupId: group.id,
     slots: SLOTS.map((s) => ({ key: s.key, time: s.time, on: on.includes(s.key) })),
-    basis: timing && BASES.includes(timing) ? timing : '식후 30분',
+    basis,
     startDate: dayKey(new Date(group.createdAt)),
     days: groupDays(group) ?? 7,
     sound: true,
@@ -90,11 +101,14 @@ export async function matchReminderToDosage(
   const reminder = store.get().reminders.find((r) => r.groupId === group.id);
   if (!reminder) return;
   const next = { ...reminder };
-  if (changed.perDay !== undefined) {
-    const on = slotsFor(changed.perDay);
+  if (changed.timing) next.basis = changed.timing;
+  // 취침 전으로(또는 취침 전에서) 바뀌면 하루 1번 약은 켜는 때도 바뀐다.
+  const bedtimeChanged = next.basis !== reminder.basis && [next.basis, reminder.basis].includes('취침 전');
+  const perDay = changed.perDay ?? groupPerDay(group);
+  if (changed.perDay !== undefined || (bedtimeChanged && perDay <= 1)) {
+    const on = slotsFor(perDay, next.basis);
     next.slots = reminder.slots.map((slot) => ({ ...slot, on: on.includes(slot.key) }));
   }
-  if (changed.timing !== undefined && BASES.includes(changed.timing)) next.basis = changed.timing;
   if (changed.days !== undefined) next.days = groupDays(group) ?? reminder.days;
   if (JSON.stringify(next) !== JSON.stringify(reminder)) await saveReminder(next);
 }

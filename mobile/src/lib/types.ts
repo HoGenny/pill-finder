@@ -35,6 +35,6 @@ export type Pill = {
 export type Candidate = {
   pill: Pill;
   score: number;
-  /** 사진에서 읽은 글자가 이 약의 각인과 맞았다 */
+  /** 사진에서 읽은 글자가 이 약의 각인 한 면과 통째로 맞았다 (헷갈리는 글자 O↔0 등은 같게 본다) */
   imprint?: boolean;
 };

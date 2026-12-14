@@ -10,7 +10,7 @@ import { Platform } from 'react-native';
 import { TERMS_VERSION } from '@/content/legal';
 import { createStore } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
-import { startSync, stopSync } from '@/lib/sync';
+import { flushSync, forgetAccount, startSync, stopSync } from '@/lib/sync';
 
 export { TERMS_VERSION };
 
@@ -54,20 +54,38 @@ const profileCache = createStore<{ userId: string; profile: Profile | null }>('a
 /** 애플은 이름을 처음 로그인할 때 한 번만 준다. 가입 화면의 닉네임 칸에 미리 넣으려고 잠깐 둔다. */
 let appleName = '';
 
+/** 이름을 받지 못했을 때 가입 화면에 미리 넣는 닉네임 (설정에서 바꿀 수 있다) */
+export const DEFAULT_NICKNAME = '알록 사용자';
+
+/** 애플이 준 이름. 한글(한중일)은 "홍길동"처럼 성+이름을 붙이고, 그 밖에는 "John Doe"처럼 이름 성 순서로 띄운다. */
+export function joinName(given?: string | null, family?: string | null): string {
+  const g = given?.trim() ?? '';
+  const f = family?.trim() ?? '';
+  if (/[\u3040-\u30FF\u3131-\u318E\u4E00-\u9FFF\uAC00-\uD7A3]/.test(g + f)) return f + g;
+  return [g, f].filter(Boolean).join(' ');
+}
+
 function providerOf(user: User): Provider {
   return user.app_metadata.provider === 'kakao' ? 'kakao' : 'apple';
 }
 
 function nameFrom(user: User): string {
   const meta = user.user_metadata ?? {};
-  return String(appleName || meta.nickname || meta.name || meta.full_name || meta.preferred_username || '').slice(
-    0,
-    20,
-  );
+  const name = String(appleName || meta.nickname || meta.name || meta.full_name || meta.preferred_username || '')
+    .trim()
+    .slice(0, 20);
+  return name || DEFAULT_NICKNAME;
 }
+
+/**
+ * applyUser를 부르거나 로그아웃할 때마다 늘린다. 프로필을 읽는 사이 로그아웃했거나 더 새로 부른 것이 있으면
+ * 앞의 결과로 로그인 상태를 되돌리지 않는다 (예: 불러오는 중에 이 기기의 데이터 지우기).
+ */
+let authEpoch = 0;
 
 async function applyUser(user: User | null) {
   if (!supabase) return;
+  const epoch = ++authEpoch;
   if (!user) {
     stopSync();
     setState({ status: 'signedOut' });
@@ -78,12 +96,14 @@ async function applyUser(user: User | null) {
     .select('nickname, reminder_opt_in')
     .eq('id', user.id)
     .maybeSingle();
+  if (epoch !== authEpoch) return;
   const provider = providerOf(user);
   let profile: Profile | null;
   if (error) {
     // 인터넷이 없는 등: 이 기기에서 전에 읽은 프로필이 있으면 그것으로 로그인 상태를 보여 준다.
     console.warn('프로필을 읽지 못했어요', error);
     await profileCache.ready();
+    if (epoch !== authEpoch) return;
     const cached = profileCache.get();
     if (cached.userId !== user.id || !cached.profile) {
       if (state.status === 'loading') setState({ status: 'signedOut' });
@@ -93,6 +113,7 @@ async function applyUser(user: User | null) {
   } else {
     profile = data ? { nickname: data.nickname, reminderOptIn: data.reminder_opt_in } : null;
     await profileCache.set(() => ({ userId: user.id, profile }));
+    if (epoch !== authEpoch) return;
   }
   if (!profile) {
     setState({ status: 'needsSignup', user, provider, suggestedName: nameFrom(user) });
@@ -112,9 +133,13 @@ async function checkAccountExists() {
   const { error } = await supabase.auth.getUser();
   if (!error) return;
   const status = (error as { status?: number }).status;
-  if (status === 401 || status === 403 || status === 404 || error.code === 'user_not_found') {
-    stopSync();
+  const gone = status === 404 || error.code === 'user_not_found';
+  if (gone || status === 401 || status === 403) {
+    // 계정이 지워졌으면 이 기기의 내 약통은 이 기기 것으로 남긴다 (다음에 만드는 계정과 합칠 수 있게).
+    if (gone) await forgetAccount();
+    else stopSync();
     await supabase.auth.signOut({ scope: 'local' });
+    authEpoch += 1;
     setState({ status: 'signedOut' });
   }
 }
@@ -167,8 +192,9 @@ export async function signInWithApple() {
     throw err;
   }
   if (!credential.identityToken) throw new Error('애플에서 로그인 정보를 받지 못했어요');
-  const name = credential.fullName;
-  appleName = [name?.familyName, name?.givenName].filter(Boolean).join('');
+  // 이름은 가입 화면에 미리 넣는 데만 쓰고, 동의 전에는 계정(서버)에 저장하지 않는다.
+  // 다음 시도에 이름이 없으면 기본 닉네임이 들어간다.
+  appleName = joinName(credential.fullName?.givenName, credential.fullName?.familyName);
   const { error } = await supabase.auth.signInWithIdToken({
     provider: 'apple',
     token: credential.identityToken,
@@ -196,15 +222,17 @@ export async function signInWithKakao() {
   if (exchanged.error) throw exchanged.error;
 }
 
-/** 가입 화면에서 닉네임과 동의를 받아 가입을 마친다. */
-export async function completeSignup(profile: Profile) {
+/**
+ * 가입 화면에서 닉네임과 동의를 받아 가입을 마친다.
+ * 복약 알림 수신은 따로 동의받지 않는다 (reminder_opt_in은 기본값 false로 남는다): 알림은 기기 권한과 알림 화면에서 켜고 끈다.
+ */
+export async function completeSignup(profile: Pick<Profile, 'nickname'>) {
   if (!supabase || state.status !== 'needsSignup') return;
   const { user } = state;
   const now = new Date().toISOString();
   const { error } = await supabase.from('profiles').insert({
     id: user.id,
     nickname: profile.nickname,
-    reminder_opt_in: profile.reminderOptIn,
     terms_version: TERMS_VERSION,
     agreed_terms_at: now,
     agreed_privacy_at: now,
@@ -225,11 +253,21 @@ export async function updateNickname(nickname: string) {
   setState({ ...current, profile });
 }
 
-/** 로그아웃. 기기에 저장된 내 약통은 그대로 둔다. */
+/**
+ * 로그아웃. 기기에 저장된 내 약통은 그대로 둔다.
+ * 먼저 아직 올리지 않은 것을 계정에 올려 본다 (인터넷이 없으면 잠깐만 기다리고 넘어간다).
+ * 이 기기만 로그아웃한다 (scope 'local'): 기기의 로그인을 먼저 지우므로 인터넷이 없어도 확실히 로그아웃되고,
+ * 같은 계정으로 로그인한 다른 기기는 그대로 둔다.
+ */
 export async function signOut() {
+  await flushSync();
   stopSync();
   appleName = '';
-  await supabase?.auth.signOut();
+  const result = await supabase?.auth.signOut({ scope: 'local' });
+  if (result?.error) console.warn('로그아웃 중 오류', result.error);
+  // 그사이 끝난 로그인 상태 읽기(applyUser)가 다시 로그인으로 바꾸지 않게 한다.
+  authEpoch += 1;
+  stopSync();
   setState({ status: 'signedOut' });
 }
 
@@ -251,8 +289,10 @@ export async function deleteAccount() {
   }
   const { error } = await supabase.functions.invoke('delete-account', { body: { appleAuthorizationCode } });
   if (error) throw error;
-  stopSync();
+  // 계정이 없어졌으니 이 기기의 내 약통은 이 기기 것으로 남긴다 (다음에 만드는 계정과 합칠 수 있게).
+  await forgetAccount();
   await supabase.auth.signOut({ scope: 'local' });
+  authEpoch += 1;
   setState({ status: 'signedOut' });
 }
 

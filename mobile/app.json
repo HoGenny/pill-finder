@@ -49,8 +49,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "앨범에 있는 알약 사진을 골라 어떤 약인지 찾기 위해 사진에 접근합니다.",
-          "cameraPermission": "알약을 찍어 어떤 약인지 찾기 위해 카메라를 사용합니다.",
+          "photosPermission": "앨범에 있는 알약이나 약봉투 사진을 골라 어떤 약인지 찾고 내 약통에 등록하기 위해 사진에 접근합니다.",
+          "cameraPermission": "알약이나 약봉투를 찍어 어떤 약인지 찾고 내 약통에 등록하기 위해 카메라를 사용합니다.",
           "microphonePermission": false
         }
       ],

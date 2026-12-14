@@ -25,7 +25,7 @@ export type Recall = {
   reason: string;
   /** 회수 대상 제조번호. 비었으면 전체 */
   lots?: string;
-  /** 회수 명령 일자 YYYY-MM-DD */
+  /** 회수 공표 일자 YYYY-MM-DD (식약처 API의 회수명령일자. 자진 회수도 이 날짜가 들어온다) */
   orderedAt?: string;
   /** 식약처 명령에 따른 강제 회수 (아니면 업체 자진 회수) */
   forced?: boolean;
@@ -39,11 +39,34 @@ type RecallState = {
   /** 식약처 목록을 만든 시각 */
   updated: string;
   recalls: Recall[];
-  /** 이미 알린 "회수 id:약 키" */
+  /** 지난 알림에 이미 남긴 "회수 id:약 키" */
   notified: string[];
+  /** 푸시로 이미 보낸 "회수 id:약 키". 권한이 없어 못 보낸 것은 넣지 않아, 나중에 허용하면 보낸다.
+   *  예전 저장본에는 없다(undefined): 그때는 notified를 보낸 것으로 친다. */
+  pushed?: string[];
 };
 
 const store = createStore<RecallState>('recalls.v1', { checkedAt: '', updated: '', recalls: [], notified: [] });
+
+/**
+ * 회수 공표 후 이 기간이 지나면 내 약통과 맞춰 보지 않는다 (알림 탭·내 약통 태그·푸시).
+ * 회수는 특정 제조번호만 대상인 경우가 대부분이고, 흔한 유통기한(2~3년)을 생각하면
+ * 2년 넘은 회수의 제조번호가 지금 처방받은 약일 가능성은 낮다. 약 정보 화면에는 지난 회수도 그대로 보인다.
+ * 공표 일자가 없는 기록은 판단할 수 없으니 최근 것으로 친다.
+ */
+export const RECALL_RECENT_DAYS = 730;
+
+export function isRecentRecall(recall: Recall, now = new Date()): boolean {
+  if (!recall.orderedAt) return true;
+  const at = Date.parse(`${recall.orderedAt}T00:00:00`);
+  if (!Number.isFinite(at)) return true;
+  return now.getTime() - at <= RECALL_RECENT_DAYS * 24 * 60 * 60 * 1000;
+}
+
+/** 제조번호를 따로 적지 않은 회수(전체 제조번호 대상)인지 */
+export function wholeRecall(recall: Recall): boolean {
+  return !recall.lots;
+}
 
 export const recallStore = store;
 export const useRecalls = store.use;
@@ -60,13 +83,14 @@ export function recallsFor(pillId: string | undefined, name: string, recalls: Re
   );
 }
 
-/** 내 약통에서 회수 대상인 약 (최근 회수 명령 순) */
-export function recallMatches(groups: MedGroup[], recalls: Recall[]): RecallMatch[] {
-  if (recalls.length === 0) return [];
+/** 내 약통의 약에 걸린 최근 회수 공지 (최근 공표 순). 2년 넘은 회수는 뺀다 (RECALL_RECENT_DAYS) */
+export function recallMatches(groups: MedGroup[], recalls: Recall[], now = new Date()): RecallMatch[] {
+  const recent = recalls.filter((r) => isRecentRecall(r, now));
+  if (recent.length === 0) return [];
   const matches: RecallMatch[] = [];
   const seen = new Set<string>();
   for (const med of groups.flatMap((g) => g.meds)) {
-    for (const recall of recallsFor(med.pillId, med.name, recalls)) {
+    for (const recall of recallsFor(med.pillId, med.name, recent)) {
       const key = `${recall.id}:${med.pillId ?? nameKey(med.name)}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -130,29 +154,51 @@ export function checkRecalls({ force = false } = {}): Promise<boolean> {
   return running;
 }
 
-/** 아직 알리지 않은 회수 대상 약을 알린다. 약을 새로 등록했을 때도 부른다. */
-export async function notifyNew() {
+const namesOf = (matches: RecallMatch[]) => [...new Set(matches.map((m) => shortName(m.medName)))];
+
+let notifying: Promise<void> = Promise.resolve();
+
+/**
+ * 아직 알리지 않은 회수 공지를 알린다. 약을 새로 등록했을 때도 부른다.
+ * 지난 알림 기록(notified)과 푸시(pushed)는 따로 센다: 알림 권한이 없으면 기록만 남기고,
+ * 나중에 권한을 주면 그때 푸시를 보낸다. 여러 곳에서 겹쳐 불러도 같은 회수를 두 번 알리지 않게 차례로 돈다.
+ */
+export function notifyNew(): Promise<void> {
+  notifying = notifying.catch(() => {}).then(notifyOnce);
+  return notifying;
+}
+
+async function notifyOnce() {
   await Promise.all([store.ready(), cabinet.ready()]);
+  const granted = Platform.OS !== 'web' && (await Notifications.getPermissionsAsync()).granted;
+  // 예전 저장본에는 pushed가 없다: 지금 권한이 있으면 이미 알린 것은 푸시로도 보냈다고 친다.
+  if (!store.get().pushed) await store.set((s) => ({ ...s, pushed: granted ? s.notified : [] }));
+
   const state = store.get();
+  const matches = recallMatches(cabinet.get(), state.recalls);
+
   const notified = new Set(state.notified);
-  const fresh = recallMatches(cabinet.get(), state.recalls).filter((m) => !notified.has(m.key));
-  if (fresh.length === 0) return;
+  const unlogged = matches.filter((m) => !notified.has(m.key));
+  if (unlogged.length > 0) {
+    await store.set((s) => ({ ...s, notified: [...s.notified, ...unlogged.map((m) => m.key)].slice(-500) }));
+    for (const name of namesOf(unlogged)) await logEvent('recall', `${name} 회수 공지가 있어요`);
+  }
 
-  await store.set((s) => ({ ...s, notified: [...s.notified, ...fresh.map((m) => m.key)].slice(-500) }));
-  const names = [...new Set(fresh.map((m) => shortName(m.medName)))];
-  const title =
-    names.length === 1 ? `${names[0]} 회수·판매중지 안내` : `내 약통의 약 ${names.length}개 회수·판매중지 안내`;
-  for (const name of names) await logEvent('recall', `${name} 회수·판매중지 안내가 있어요`);
+  if (!granted) return;
+  const pushed = new Set(store.get().pushed);
+  const unpushed = matches.filter((m) => !pushed.has(m.key));
+  if (unpushed.length === 0) return;
 
-  if (Platform.OS === 'web') return;
-  const permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted) return;
+  const names = namesOf(unpushed);
+  const title = names.length === 1 ? `${names[0]} 회수 공지` : `내 약통의 약 ${names.length}개에 회수 공지`;
   await Notifications.scheduleNotificationAsync({
     content: {
       title,
-      body: '제조번호와 회수 사유를 확인하고, 먹기 전에 약사에게 문의하세요.',
+      body: '가진 약의 제조번호가 회수 대상인지 확인하세요. 대상이면 먹기 전에 약사에게 문의하세요.',
       data: { kind: 'recall' },
     },
     trigger: null,
   });
+  // 실제로 보낸 뒤에만 기록한다.
+  await store.set((s) => ({ ...s, pushed: [...(s.pushed ?? []), ...unpushed.map((m) => m.key)].slice(-500) }));
 }

@@ -7,9 +7,11 @@ import { PillSearch } from '@/components/pill-search';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { shortName, type Med } from '@/lib/cabinet';
+import { BASES } from '@/lib/reminders';
 
 const PER_DAY = [1, 2, 3, 4];
-const TIMINGS = ['식전 30분', '식후 30분', '식후 즉시', '취침 전'];
+/** 언제 먹는지 선택지. 알림의 복용 기준과 같게 둔다. */
+const TIMINGS = BASES;
 
 type Props = {
   /** 고칠 약. 새로 추가할 때는 null. */
@@ -48,6 +50,8 @@ function EditorBody({ med, onSave, onDelete, onClose }: Omit<Props, 'visible'>) 
   const [perDay, setPerDay] = useState(med?.perDay);
   const [timing, setTiming] = useState(med?.timing);
   const [days, setDays] = useState(med?.days ? String(med.days) : '');
+  // 약봉투에서 읽은 때가 선택지에 없으면("식전 1시간") 그 값도 칩으로 보여 준다.
+  const timings = med?.timing && !TIMINGS.includes(med.timing) ? [...TIMINGS, med.timing] : TIMINGS;
 
   const input = [styles.input, { color: theme.text, backgroundColor: theme.background, borderColor: theme.border }];
 
@@ -114,7 +118,7 @@ function EditorBody({ med, onSave, onDelete, onClose }: Omit<Props, 'visible'>) 
           </Field>
           <Field label="언제">
             <View style={styles.chips}>
-              {TIMINGS.map((t) => (
+              {timings.map((t) => (
                 <Chip
                   key={t}
                   label={t}

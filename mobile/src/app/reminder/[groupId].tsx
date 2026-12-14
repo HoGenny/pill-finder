@@ -81,7 +81,10 @@ function SwitchRow({
 function ReminderForm({ group, saved }: { group: MedGroup; saved?: Reminder }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const [form, setForm] = useState<Reminder>(saved ?? defaultReminder(group));
+  const [initial] = useState<Reminder>(() => saved ?? defaultReminder(group));
+  const [form, setForm] = useState<Reminder>(initial);
+  // 약봉투에 적힌 기준이 선택지에 없으면("식전 1시간") 그 기준도 칩으로 보여 준다.
+  const bases = BASES.includes(initial.basis) ? BASES : [...BASES, initial.basis];
   const [editing, setEditing] = useState<SlotKey | null>(null);
   const update = (patch: Partial<Reminder>) => setForm((f) => ({ ...f, ...patch }));
   const setSlot = (key: SlotKey, patch: { time?: string; on?: boolean }) =>
@@ -154,7 +157,7 @@ function ReminderForm({ group, saved }: { group: MedGroup; saved?: Reminder }) {
 
         <Card title="복용 기준">
           <View style={styles.chips}>
-            {BASES.map((b) => (
+            {bases.map((b) => (
               <Chip key={b} label={b} selected={form.basis === b} onPress={() => update({ basis: b })} />
             ))}
           </View>

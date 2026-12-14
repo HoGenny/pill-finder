@@ -26,7 +26,8 @@
 1. [Kakao Developers](https://developers.kakao.com)에서 애플리케이션을 만듭니다.
 2. 카카오 로그인을 **활성화**하고, **Redirect URI**에 `https://<프로젝트 ref>.supabase.co/auth/v1/callback`을 등록합니다.
 3. 보안(카카오 로그인 > 보안 또는 앱 키 설정)에서 **Client Secret**을 만들고 활성화합니다.
-4. 동의 항목에서 **닉네임**, **프로필 사진**을 켭니다. **카카오계정(이메일)** 은 비즈 앱 전환이 필요할 수 있습니다.
+4. 동의 항목에서 **닉네임**만 켭니다. 앱은 프로필 사진을 쓰지 않으므로 **프로필 사진**은 끌 수 있으면 끕니다 (켜 두면 Supabase가 사진 주소를 계정 정보에 저장하고, 개인정보 처리방침과 App Store 개인정보 항목에도 적어야 합니다).
+   끄고 로그인할 때 카카오 오류(KOE205 등)가 나면 다시 켜 두고, 처리방침의 "카카오 프로필 사진 주소(카카오가 제공하는 경우)" 문구를 그대로 둡니다. **카카오계정(이메일)** 은 비즈 앱 전환이 필요할 수 있습니다.
    이메일을 받지 않을 거면 Supabase의 Kakao 설정에서 이메일 없는 사용자 허용(Allow users without an email) 옵션을 켭니다.
 5. Supabase > Authentication > Sign In / Providers > **Kakao**를 켜고, REST API 키를 Client ID로, Client Secret을 넣습니다.
 6. 계정 삭제 때 카카오 연결 끊기에 쓰는 **Admin 키**는 아래 4번 Edge Function 비밀 값으로만 넣습니다.
@@ -88,5 +89,5 @@ Apple 개발자 프로그램(유료) 가입이 필요합니다.
 ## 5. 출시 전에
 
 - `mobile/src/app/terms/[doc].tsx`의 이용약관·개인정보 처리방침·건강정보 동의는 **초안**입니다. `[운영자 이름]`, `[문의 이메일]`을 채우고 내용을 확인합니다.
-  문서를 고치면 `mobile/src/lib/auth.ts`의 `TERMS_VERSION`을 올립니다.
+  문서를 고치면 `mobile/src/content/legal.ts`의 `TERMS_VERSION`을 올리고 `node mobile/scripts/make-legal-pages.mjs`로 웹 페이지(docs/)를 다시 만듭니다.
 - App Store Connect의 개인정보 항목(앱이 수집하는 데이터)에 건강 정보·식별자를 맞게 적습니다.

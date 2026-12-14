@@ -1,5 +1,5 @@
 import { findPill, pills } from '@/data/pills';
-import { findByImprint, imprintTokens, normalize, STRONG_IMPRINT } from '@/lib/imprint';
+import { findByImprint, imprintTokens, looseImprint, STRONG_IMPRINT, type ImprintHit } from '@/lib/imprint';
 import type { Candidate } from '@/lib/types';
 
 import { classifyPill, pillClassifierAvailable } from '../../modules/pill-classifier';
@@ -25,6 +25,12 @@ export const recognizableCount = (recognizableIds as string[]).filter((id) => fi
 const CONFIDENT = 0.5;
 // 각인만 맞은 약(모델이 모르거나 낮게 본 약)은 이만큼까지 후보에 넣는다.
 const IMPRINT_ONLY = 5;
+// 가장 잘 맞은 각인을 쓰는 약이 이 수 이하일 때만 각인이 약을 가려낸다고 본다. '10'처럼 수백 종이 같이 쓰는
+// 각인은 모델이 모르는 약을 이름순으로 아무거나 올리게 되므로, 각인만 맞은 약은 후보에 넣지 않는다.
+const SPECIFIC = 3;
+// 각인도 맞고 모델도 본 약은 모델 1순위 확률의 이 비율 이상이면 모델 후보보다 앞에 둔다.
+// 모델 1%짜리가 모델 90%짜리를 앞지르지 않게 한다.
+const LIFT_RATIO = 0.25;
 
 export type PhotoResult = {
   candidates: Candidate[];
@@ -44,7 +50,11 @@ async function readImprint(imageUri: string): Promise<string[]> {
 
 export async function recognize(imageUri: string, topK: number): Promise<PhotoResult> {
   // 목록에 없는 약을 빼고도 topK개가 남도록 모델이 아는 전부를 받는다.
-  const [found, tokens] = await Promise.all([classifyPill(imageUri, recognizableIds.length), readImprint(imageUri)]);
+  // 모델이 실패해도 함께 읽은 각인만으로 찾을 수 있게 빈 결과로 바꾼다.
+  const [found, tokens] = await Promise.all([
+    classifyPill(imageUri, recognizableIds.length).catch(() => []),
+    readImprint(imageUri),
+  ]);
   const modelScore = new Map(found.map((f) => [f.id, f.score]));
   const model: Candidate[] = [];
   for (const { id, score } of found) {
@@ -53,41 +63,58 @@ export async function recognize(imageUri: string, topK: number): Promise<PhotoRe
     if (model.length === topK) break;
   }
 
+  // 각인이 통째로 맞은 약만 순서를 올리고 '각인 일치'로 표시한다. 일부만 맞은 것은 날짜·로트번호 같은 글자에도
+  // 흔히 걸려서 후보에 넣지 않는다.
   const hits = findByImprint(tokens, pills);
-  if (hits.length === 0) return { candidates: model, imprint: null };
+  const strong = hits.filter((h) => h.score >= STRONG_IMPRINT);
+  if (strong.length === 0) return { candidates: model, imprint: partialImprint(hits) };
 
-  // 각인도 맞고 모델도 어느 정도 본 약이 가장 믿을 만하다 → 맨 앞, 모델 확률 순
-  const both = hits
-    .filter((h) => (modelScore.get(h.pill.id) ?? 0) >= 0.01)
-    .map((h) => ({ pill: h.pill, score: modelScore.get(h.pill.id)!, imprint: true }))
+  const top = model[0]?.score ?? 0;
+  const confident = top >= CONFIDENT;
+  const scoreOf = (h: ImprintHit) => modelScore.get(h.pill.id) ?? 0;
+  // 가장 잘 맞은 점수의 약들 (앞뒤가 모두 맞은 약이 있으면 그 약들)
+  const leaders = strong.filter((h) => h.score === strong[0].score);
+  const specific = leaders.length <= SPECIFIC;
+
+  // 각인도 맞고 모델도 어느 정도 본 약이 가장 믿을 만하다 → 모델 확률 순
+  const both = strong
+    .filter((h) => scoreOf(h) >= 0.01)
+    .map((h) => ({ pill: h.pill, score: scoreOf(h), leader: h.score === strong[0].score }))
     .sort((a, b) => b.score - a.score);
-  const imprintOnly = hits
-    .filter((h) => (modelScore.get(h.pill.id) ?? 0) < 0.01)
-    .slice(0, IMPRINT_ONLY)
-    .map((h) => ({
-      pill: h.pill,
-      score: modelScore.get(h.pill.id) ?? 0,
-      imprint: true,
-      strong: h.score >= STRONG_IMPRINT,
-    }));
+  const lifted = both.filter((c) => c.score >= top * LIFT_RATIO);
+  // 각인만 맞은 약(모델이 모르거나 거의 안 본 약)은 각인이 약을 가려낼 때만 넣는다.
+  const imprintOnly = specific
+    ? leaders
+        .filter((h) => scoreOf(h) < 0.01)
+        .slice(0, IMPRINT_ONLY)
+        .map((h) => ({ pill: h.pill, score: scoreOf(h) }))
+    : [];
 
-  // 모델이 확신하면 모델 후보를, 아니면 각인이 통째로 맞은 약을 먼저 둔다.
-  const confident = (model[0]?.score ?? 0) >= CONFIDENT;
-  const ordered = confident
-    ? [...both, ...model, ...imprintOnly]
-    : [...both, ...imprintOnly.filter((c) => c.strong), ...model, ...imprintOnly.filter((c) => !c.strong)];
+  // 모델이 확신하지 못하고 각인이 약을 가려내면 각인이 가장 잘 맞은 약(앞뒤가 모두 맞으면 그 약)을 먼저,
+  // 아니면 모델 후보를 먼저 둔다. 가장 잘 맞지 않은 각인 일치 약은 어느 쪽이든 모델 확률이 충분할 때만 올린다.
+  const ordered =
+    !confident && specific
+      ? [...both.filter((c) => c.leader), ...imprintOnly, ...lifted, ...model, ...both]
+      : [...lifted, ...model, ...both, ...imprintOnly];
 
-  const matched = new Set(hits.map((h) => h.pill.id));
+  const byId = new Map(strong.map((h) => [h.pill.id, h]));
   const seen = new Set<string>();
   const candidates: Candidate[] = [];
   for (const { pill, score } of ordered) {
     if (seen.has(pill.id)) continue;
     seen.add(pill.id);
-    candidates.push(matched.has(pill.id) ? { pill, score, imprint: true } : { pill, score });
+    candidates.push(byId.has(pill.id) ? { pill, score, imprint: true } : { pill, score });
   }
-  // 대표로 보여 줄 각인: 가장 잘 맞은 약의 각인과 겹치는 읽은 글자
-  const best = hits[0].pill;
-  const sides = [normalize(best.imprintFront), normalize(best.imprintBack)];
-  const imprint = tokens.find((t) => sides.some((side) => side && (side.includes(t) || t.includes(side)))) ?? tokens[0];
-  return { candidates: candidates.slice(0, topK + IMPRINT_ONLY), imprint };
+  const shown = candidates.slice(0, topK + IMPRINT_ONLY);
+  // 대표로 보여 줄 각인: 화면에서 가장 앞의 '각인 일치' 약에 적힌 각인 (사진에서 읽은 글자 그대로는 잘못 읽은
+  // 글자나 줄 전체가 섞일 수 있다)
+  const first = shown.find((c) => c.imprint);
+  const imprint = (first && byId.get(first.pill.id)?.matched) ?? strong[0].matched;
+  return { candidates: shown, imprint };
+}
+
+/** 통째로 맞은 약이 없을 때: 약 각인의 일부로 들어 있는 읽은 낱말 (각인 일부만 읽힌 경우). 없으면 null */
+function partialImprint(hits: ImprintHit[]): string | null {
+  const hit = hits.find((h) => h.matched.split(' ').some((side) => looseImprint(side).includes(looseImprint(h.token))));
+  return hit?.token ?? null;
 }

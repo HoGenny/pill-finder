@@ -9,8 +9,10 @@ import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { refreshLocation, requestLocation, useLocation } from '@/lib/location';
 import {
+  closest,
   describe,
   hasPharmacyData,
+  isCovered,
   nearby,
   PHARMACY_SOURCE,
   type Filter,
@@ -30,6 +32,8 @@ const MAP_PINS = 15;
 /** 목록을 한 번에 이만큼씩 보여 준다 ("더 보기") */
 const PAGE = 30;
 const RADIUS = 5000;
+/** 5km 안에 약국이 하나도 없을 때 대신 보여 줄 가장 가까운 약국 수 */
+const WIDE_COUNT = 10;
 
 /** 1분마다, 그리고 탭에 돌아올 때마다 영업 여부를 다시 계산한다. */
 function useNow(): Date {
@@ -123,12 +127,23 @@ function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequ
   const [filters, setFilters] = useState<Filter[]>(openRequest ? ['open'] : []);
   const [selected, setSelected] = useState<number | null>(null);
   const [shown, setShown] = useState(PAGE);
-  // 5km 안에서 켠 필터에 맞는 약국 전부 (가까운 순). 화면에는 shown곳까지만 그린다.
-  const all = useMemo(
+  // 50km 안에 약국이 하나도 없으면 약국 정보가 없는 곳(한국 밖)이다.
+  const covered = useMemo(() => isCovered(lat, lon), [lat, lon]);
+  // 5km 안에서 켠 필터에 맞는 약국 전부 (가까운 순).
+  const inRadius = useMemo(
     () => nearby(lat, lon, now, { filters, limit: Infinity, radius: RADIUS }),
     [lat, lon, now, filters],
   );
+  // 필터를 끄고도 5km 안에 약국이 없으면(군 지역 등) 거리와 상관없이 가장 가까운 약국을 보여 준다.
+  const widened = covered && inRadius.length === 0 && filters.length === 0;
+  const all = useMemo(
+    () => (widened ? closest(lat, lon, now, WIDE_COUNT) : inRadius),
+    [widened, lat, lon, now, inRadius],
+  );
+  // 화면에는 shown곳까지만 그린다.
   const list = all.slice(0, shown);
+  // 넓혀 보여 줄 때는 지도에 내 위치와 가장 가까운 약국이 함께 들어오게 한다.
+  const focus = widened ? all[0]?.pharmacy : undefined;
 
   const changeFilters = (next: Filter[]) => {
     setFilters(next);
@@ -150,11 +165,21 @@ function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequ
 
   // 위치가 더 정확해지면 지도도 따라간다 (처음 위치는 initialRegion).
   useEffect(() => {
+    if (focus) {
+      map.current?.fitToCoordinates(
+        [
+          { latitude: lat, longitude: lon },
+          { latitude: focus.lat, longitude: focus.lon },
+        ],
+        { edgePadding: { top: 40, right: 40, bottom: 40, left: 40 }, animated: true },
+      );
+      return;
+    }
     map.current?.animateToRegion(
       { latitude: lat, longitude: lon, latitudeDelta: MAP_DELTA, longitudeDelta: MAP_DELTA },
       300,
     );
-  }, [lat, lon]);
+  }, [lat, lon, focus]);
 
   const select = (item: Nearby) => {
     setSelected(item.pharmacy.id === selected ? null : item.pharmacy.id);
@@ -168,6 +193,20 @@ function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequ
       300,
     );
   };
+
+  if (!covered) {
+    return (
+      <>
+        <Message
+          title="알록의 약국 정보는 대한민국 약국만 담고 있어요"
+          text="지금 계신 곳 근처에는 담긴 약국이 없어요. 한국에서 열면 가까운 약국과 영업시간을 지도와 함께 보여 드려요."
+        />
+        <ThemedText themeColor="textSecondary" style={styles.footnote}>
+          {PHARMACY_SOURCE}.
+        </ThemedText>
+      </>
+    );
+  }
 
   return (
     <>
@@ -219,16 +258,19 @@ function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequ
       </View>
 
       {list.length === 0 ? (
+        // 필터가 꺼져 있으면 위에서 가장 가까운 약국으로 넓히므로, 여기는 필터를 켰을 때만 온다.
         <Message
           title="조건에 맞는 약국이 없어요"
           text="5km 안에서 찾았어요. 다른 조건을 골라 보세요."
-          action={filters.length === 0 ? undefined : '필터 모두 끄기'}
+          action="필터 모두 끄기"
           onAction={() => changeFilters([])}
         />
       ) : (
         <>
           <ThemedText themeColor="textSecondary" style={styles.count}>
-            5km 안 {countLabel ? `${countLabel} ` : ''}약국 {all.length.toLocaleString()}곳
+            {widened
+              ? '5km 안에는 없어서 가장 가까운 약국을 보여 드려요'
+              : `5km 안 ${countLabel ? `${countLabel} ` : ''}약국 ${all.length.toLocaleString()}곳`}
           </ThemedText>
           {list.map((item) => (
             <Row

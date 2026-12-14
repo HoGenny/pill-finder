@@ -30,7 +30,11 @@ const PAGE_MS = 5000;
 const NOTE_SPACE = 72;
 
 const PAGES: { title: string; body: string; art: ReactNode }[] = [
-  { title: '사진 한 장으로\n이 약이 뭔지 찾아요', body: '낱알을 찍으면 후보 5개를 보여 드려요.', art: <SearchArt /> },
+  {
+    title: '사진 한 장으로\n이 약이 뭔지 찾아요',
+    body: '낱알을 찍으면 가능성 높은 후보를 보여 드려요.',
+    art: <SearchArt />,
+  },
   { title: '약봉투를 찍으면\n내 약통에 정리돼요', body: '복약 알림과 병용금기 확인까지 한 번에', art: <BagArt /> },
   { title: '지금 문 연 약국도\n바로 찾아요', body: '영업 중인 가장 가까운 약국을 알려 드려요.', art: <PharmacyArt /> },
 ];

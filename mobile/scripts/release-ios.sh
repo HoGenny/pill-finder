@@ -8,7 +8,7 @@
 # 클라우드 빌드에는 들어가지 않고, 모델 파일을 해외 서버에 올리지 않아야 해서다.
 #
 # 미리 할 것
-# - 모델: cd ml && .venv/bin/python -m train.export_coreml runs/pill200_mnv3l_bgswap
+# - 모델: cd ml && .venv/bin/python -m train.export_coreml runs/pill1000_mnv3l_bgswap --data data/pill1000
 # - mobile/.env 에 EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY
 # - Xcode > Settings > Accounts 에 개발자 계정 로그인 (서명은 Xcode가 자동으로 한다)
 # - 올릴 때마다 app.json 의 ios.buildNumber 를 하나씩 올린다 (같은 번호는 다시 올릴 수 없다)
@@ -23,7 +23,7 @@ UPLOAD=false
 MODEL=modules/pill-classifier/ios/PillClassifier.mlmodelc
 if [[ ! -d "$MODEL" ]]; then
   echo "사진 인식 모델이 없어요. 먼저 실행하세요:"
-  echo "  cd ml && .venv/bin/python -m train.export_coreml runs/pill200_mnv3l_bgswap"
+  echo "  cd ml && .venv/bin/python -m train.export_coreml runs/pill1000_mnv3l_bgswap --data data/pill1000"
   exit 1
 fi
 

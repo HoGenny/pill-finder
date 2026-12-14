@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
@@ -9,12 +10,45 @@ import { rescheduleAll } from '@/lib/notifications';
 import { dosesOn, markTaken, useReminders } from '@/lib/reminders';
 import { dayKey } from '@/lib/store';
 
+/**
+ * 오늘 날짜 "YYYY-MM-DD". 탭 화면은 계속 떠 있어서, 자정이 지나거나 앱으로 돌아올 때 다시 맞춘다.
+ * 두 번째 값을 부르면 지금 날짜로 바로 맞춘다.
+ */
+export function useToday(): [string, () => void] {
+  const [today, setToday] = useState(() => dayKey(new Date()));
+  const refresh = useCallback(() => setToday(dayKey(new Date())), []);
+  useEffect(() => {
+    // 자정 1초 뒤에 맞추고 다음 자정을 다시 건다.
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      const now = new Date();
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(
+        () => {
+          refresh();
+          arm();
+        },
+        midnight.getTime() - now.getTime() + 1000,
+      );
+    };
+    arm();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [refresh]);
+  return [today, refresh];
+}
+
 /** 오늘 먹을 때(아침·점심·저녁…)와 먹었는지. withAction이면 "○○ 약 먹었어요" 버튼도 보여 준다. */
 export function TodayCard({ withAction = false }: { withAction?: boolean }) {
   const theme = useTheme();
   const groups = useCabinet();
   const state = useReminders();
-  const today = dayKey(new Date());
+  const [today, refreshToday] = useToday();
   const doses = dosesOn(state, today);
   const next = doses.find((d) => !d.done);
   const activeIds = new Set(doses.flatMap((d) => d.groupIds));
@@ -22,6 +56,11 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
 
   const take = async () => {
     if (!next) return;
+    // 누른 때 날짜가 이미 바뀌었으면 어제 칸에 적지 않고, 오늘 화면으로 다시 그린다.
+    if (dayKey(new Date()) !== today) {
+      refreshToday();
+      return;
+    }
     await markTaken(today, next.key, next.groupIds);
     await rescheduleAll();
   };

@@ -17,7 +17,7 @@ import { recognizableCount, recognize } from '@/lib/recognizer';
 import type { Candidate } from '@/lib/types';
 
 const TOP_K = 5;
-// 1순위 확률이 이보다 낮으면 "확신이 낮다"고 알린다.
+// 모델의 가장 높은 확률이 이보다 낮으면 "확신이 낮다"고 알린다.
 const CONFIDENT = 0.5;
 
 export default function ResultScreen() {
@@ -53,13 +53,25 @@ export default function ResultScreen() {
   const toggle = (key: 'shape' | 'color', value: string) =>
     setFilters((f) => ({ ...f, [key]: f[key] === value ? undefined : value }));
 
+  // 사진 결과는 다 받은 뒤에, 후보가 있을 때만 개수를 보여 준다. 조건 결과는 인식 중에도 보여 준다.
   const listTitle = filtering
     ? total > shown.length
       ? `조건에 맞는 약 ${total.toLocaleString()}개 중 ${shown.length}개 (조건을 더 넣어 좁혀 보세요)`
       : `조건에 맞는 약 ${total}개`
-    : uri
-      ? `가능성 높은 후보 ${shown.length}개`
-      : '모양·색·각인을 골라 찾아보세요';
+    : !uri
+      ? '모양·색·각인을 골라 찾아보세요'
+      : loading || shown.length === 0
+        ? null
+        : `가능성 높은 후보 ${shown.length}개`;
+
+  // 모델이 가장 높게 본 확률이 낮으면 알린다. 1순위는 각인이 맞아 올라온 약일 수 있어서 후보 전체에서 본다.
+  const topScore = Math.max(0, ...candidates.map((c) => c.score));
+  const lowConfidence =
+    candidates.length === 0 || topScore >= CONFIDENT
+      ? ''
+      : candidates[0].imprint
+        ? '모양만으로는 확신이 낮아 각인이 맞는 약을 먼저 보여 줘요. '
+        : '이 사진은 확신이 낮아요. ';
 
   return (
     <ThemedView style={styles.screen}>
@@ -82,7 +94,7 @@ export default function ResultScreen() {
 
         {uri && !loading && (
           <Notice>
-            {`${candidates.length > 0 && candidates[0].score < CONFIDENT && !candidates[0].imprint ? '이 사진은 확신이 낮아요. ' : ''}사진 모양으로는 ${recognizableCount}종을 알아보고, 각인 글자가 읽히면 ${pills.length.toLocaleString()}종 전체에서 찾아요. 비슷한 약이 있을 수 있으니 각인과 모양을 꼭 함께 확인하세요.`}
+            {`${lowConfidence}사진 모양으로는 ${recognizableCount}종을 알아보고, 각인 글자가 읽히면 ${pills.length.toLocaleString()}종 전체에서 찾아요. 비슷한 약이 있을 수 있으니 각인과 모양을 꼭 함께 확인하세요.`}
           </Notice>
         )}
 
@@ -104,8 +116,8 @@ export default function ResultScreen() {
         )}
 
         <View style={styles.section}>
-          <ThemedText type="smallBold">{listTitle}</ThemedText>
-          {loading ? (
+          {listTitle && <ThemedText type="smallBold">{listTitle}</ThemedText>}
+          {loading && !filtering ? (
             <View style={styles.loading}>
               <ActivityIndicator color={theme.accent} />
               <ThemedText type="small" themeColor="textSecondary">

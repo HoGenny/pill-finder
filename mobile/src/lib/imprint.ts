@@ -10,7 +10,14 @@ import type { Pill } from './types';
  * 같다고 보면 맞으면 그다음, 각인의 일부만 맞으면 낮게 친다.
  */
 
-export type ImprintHit = { pill: Pill; score: number };
+export type ImprintHit = {
+  pill: Pill;
+  score: number;
+  /** 맞은 면의 데이터 쪽 각인(정규화한 것). 앞뒤가 모두 맞으면 앞·뒤 순서로 띄어 쓴다. 예: "YH 10" */
+  matched: string;
+  /** 가장 잘 맞은 면과 맞은, 사진에서 읽은 낱말 */
+  token: string;
+};
 
 const EXACT = 1;
 const LOOSE = 0.8;
@@ -24,8 +31,8 @@ export function normalize(text: string): string {
     .toUpperCase();
 }
 
-/** 글자 인식이 헷갈리는 글자를 하나로 모은다. */
-function loose(text: string): string {
+/** 글자 인식이 헷갈리는 글자(O↔0, I·L↔1, Z↔2, S↔5, B↔8)를 하나로 모은다. 정규화한 글자에 쓴다. */
+export function looseImprint(text: string): string {
   return text.replace(/O/g, '0').replace(/[IL]/g, '1').replace(/Z/g, '2').replace(/S/g, '5').replace(/B/g, '8');
 }
 
@@ -46,7 +53,7 @@ export function imprintTokens(lines: string[]): string[] {
 
 function sideScore(side: string, tokens: { strict: string; loose: string }[]): { score: number; token?: string } {
   let best: { score: number; token?: string } = { score: 0 };
-  const sideLoose = loose(side);
+  const sideLoose = looseImprint(side);
   for (const t of tokens) {
     let score = 0;
     if (t.strict === side) score = EXACT;
@@ -81,19 +88,30 @@ function indexOf(pills: Pill[]): Indexed[] {
 }
 
 /**
- * 각인이 맞는 약을 점수 순으로. 앞뒤가 서로 다른 낱말로 모두 맞으면 (사진에 양면이 찍힌 경우) 점수를 더 준다.
- * 일부만 맞는 약은 너무 많을 수 있어 똑같이 맞는 약이 있으면 뺀다.
+ * 각인이 맞는 약을 점수 순으로 (점수가 같으면 이름순). 앞뒤가 서로 다른 낱말로 모두 통째로 맞으면 (사진에 양면이
+ * 찍힌 경우) 점수를 더 준다. 다른 면이 일부만 맞은 것은 "LOT2024" 안의 "T20"처럼 노이즈일 수 있어 치지 않는다. 일부만 맞는 약은 너무 많을 수 있어 통째로 맞는 약이 있으면 뺀다.
+ *
+ * '10'처럼 흔한 각인은 수백 종이 같이 맞는다. 이름순으로 잘라 버리면 진짜 약이 빠질 수 있으니, 기본으로는 다
+ * 돌려주고 모델 점수와 합치는 쪽(recognizer.ts)에서 고른다.
  */
-export function findByImprint(tokens: string[], pills: Pill[], limit = 30): ImprintHit[] {
+export function findByImprint(tokens: string[], pills: Pill[], limit = Infinity): ImprintHit[] {
   if (tokens.length === 0) return [];
-  const prepared = tokens.map((t) => ({ strict: t, loose: loose(t) }));
+  const prepared = tokens.map((t) => ({ strict: t, loose: looseImprint(t) }));
   const hits: ImprintHit[] = [];
   for (const { pill, sides } of indexOf(pills)) {
-    const scores = sides.map((side) => sideScore(side, prepared));
+    const scores = sides.map((side, i) => ({ side, i, ...sideScore(side, prepared) }));
     const sorted = [...scores].sort((a, b) => b.score - a.score);
-    if (sorted[0].score === 0) continue;
-    const bonus = sorted[1] && sorted[1].score > 0 && sorted[1].token !== sorted[0].token ? sorted[1].score / 2 : 0;
-    hits.push({ pill, score: sorted[0].score + bonus });
+    const [first, second] = sorted;
+    if (first.score === 0) continue;
+    const both = second && second.score >= LOOSE && second.token !== first.token;
+    // 앞뒤가 모두 맞으면 데이터의 앞·뒤 순서로 붙여서, "이 각인으로 더 찾기"의 앞뒤 이어 붙인 비교에도 맞게 한다.
+    const matched = both
+      ? [first, second]
+          .sort((a, b) => a.i - b.i)
+          .map((s) => s.side)
+          .join(' ')
+      : first.side;
+    hits.push({ pill, score: first.score + (both ? second.score / 2 : 0), matched, token: first.token! });
   }
   const strong = hits.some((h) => h.score >= LOOSE);
   return hits

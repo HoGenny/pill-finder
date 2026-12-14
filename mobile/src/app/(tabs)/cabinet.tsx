@@ -13,7 +13,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { describeDosage } from '@/lib/bag-parser';
 import { cabinet, groupTitle, removeGroup, shortName, updateGroupMeds, useCabinet, type MedGroup } from '@/lib/cabinet';
 import { rescheduleAll } from '@/lib/notifications';
-import { recallsFor, useRecalls } from '@/lib/recalls';
+import { isRecentRecall, recallsFor, useRecalls, wholeRecall } from '@/lib/recalls';
 import { matchReminderToDosage, periodText, removeReminder, useReminders } from '@/lib/reminders';
 
 async function remove(group: MedGroup) {
@@ -66,7 +66,9 @@ function Group({ group }: { group: MedGroup }) {
       <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
         {group.meds.map((med, i) => {
           const pill = med.pillId ? findPill(med.pillId) : undefined;
-          const recalled = recallsFor(med.pillId, med.name, recalls).length > 0;
+          // 알림 탭과 같은 기준: 최근 2년 회수만, 특정 제조번호만이면 "회수 확인"
+          const medRecalls = recallsFor(med.pillId, med.name, recalls).filter((r) => isRecentRecall(r));
+          const recallTag = medRecalls.length === 0 ? null : medRecalls.some(wholeRecall) ? '회수 대상' : '회수 확인';
           return (
             <Pressable
               key={med.id}
@@ -87,9 +89,19 @@ function Group({ group }: { group: MedGroup }) {
               <View style={styles.rowText}>
                 <View style={styles.nameLine}>
                   <ThemedText style={styles.name}>{shortName(med.name)}</ThemedText>
-                  {recalled && (
-                    <View style={[styles.recallTag, { backgroundColor: theme.dangerSoft }]}>
-                      <ThemedText style={[styles.recallTagText, { color: theme.danger }]}>회수</ThemedText>
+                  {recallTag && (
+                    <View
+                      style={[
+                        styles.recallTag,
+                        { backgroundColor: recallTag === '회수 대상' ? theme.dangerSoft : theme.cautionSoft },
+                      ]}>
+                      <ThemedText
+                        style={[
+                          styles.recallTagText,
+                          { color: recallTag === '회수 대상' ? theme.danger : theme.caution },
+                        ]}>
+                        {recallTag}
+                      </ThemedText>
                     </View>
                   )}
                 </View>
