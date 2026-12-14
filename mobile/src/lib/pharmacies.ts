@@ -33,7 +33,8 @@ export type Status = {
 };
 
 export type Nearby = { pharmacy: Pharmacy; meters: number; status: Status };
-export type Filter = 'open' | 'late' | 'holiday' | 'all';
+/** 약국 필터. 여러 개를 켜면 모두 맞는 약국만 남긴다. */
+export type Filter = 'open' | 'late' | 'holiday';
 
 const holidays = new Set(data.holidays);
 
@@ -117,12 +118,12 @@ export function formatDistance(meters: number): string {
   return `${(meters / 1000).toFixed(meters < 10_000 ? 1 : 0)}km`;
 }
 
-/** 가까운 순으로 조건에 맞는 약국을 limit곳까지. radius(m) 밖은 뺀다. */
+/** 가까운 순으로 켠 필터에 모두 맞는 약국을 limit곳까지. radius(m) 밖은 뺀다. 필터가 없으면 전부. */
 export function nearby(
   lat: number,
   lon: number,
   now: Date,
-  { filter = 'all', limit = 30, radius = 5000 }: { filter?: Filter; limit?: number; radius?: number } = {},
+  { filters = [], limit = 30, radius = 5000 }: { filters?: Filter[]; limit?: number; radius?: number } = {},
 ): Nearby[] {
   // 위경도 차이로 먼저 거른 뒤 정확한 거리를 잰다 (위도 1도 ≈ 111km).
   const dLat = radius / 111_000;
@@ -133,9 +134,9 @@ export function nearby(
     const meters = distance(lat, lon, pharmacy.lat, pharmacy.lon);
     if (meters > radius) continue;
     const status = statusAt(pharmacy, now);
-    if (filter === 'open' && !status.open) continue;
-    if (filter === 'late' && !status.late) continue;
-    if (filter === 'holiday' && !opensOnHolidays(pharmacy)) continue;
+    if (filters.includes('open') && !status.open) continue;
+    if (filters.includes('late') && !status.late) continue;
+    if (filters.includes('holiday') && !opensOnHolidays(pharmacy)) continue;
     found.push({ pharmacy, meters, status });
   }
   return found.sort((a, b) => a.meters - b.meters).slice(0, limit);

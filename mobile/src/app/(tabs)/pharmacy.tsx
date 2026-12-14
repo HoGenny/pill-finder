@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
@@ -18,11 +18,11 @@ import {
   type Pharmacy,
 } from '@/lib/pharmacies';
 
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'open', label: '지금 영업 중' },
-  { key: 'late', label: '심야' },
-  { key: 'holiday', label: '휴일' },
-  { key: 'all', label: '가까운 순' },
+/** 켜고 끄는 필터. 여러 개를 켜면 모두 맞는 약국만 남는다. 아무것도 안 켜면 가까운 약국 전부. */
+const FILTERS: { key: Filter; label: string; count: string }[] = [
+  { key: 'open', label: '지금 영업 중', count: '지금 영업 중' },
+  { key: 'late', label: '심야', count: '심야' },
+  { key: 'holiday', label: '휴일', count: '휴일 영업' },
 ];
 
 const MAP_DELTA = 0.012;
@@ -30,13 +30,6 @@ const MAP_PINS = 15;
 /** 목록을 한 번에 이만큼씩 보여 준다 ("더 보기") */
 const PAGE = 30;
 const RADIUS = 5000;
-
-const COUNT_LABEL: Record<Filter, string> = {
-  open: '지금 영업 중인 약국',
-  late: '오늘 밤 22시 넘어서까지 여는 약국',
-  holiday: '일요일·공휴일에 여는 약국',
-  all: '약국',
-};
 
 /** 1분마다, 그리고 탭에 돌아올 때마다 영업 여부를 다시 계산한다. */
 function useNow(): Date {
@@ -73,6 +66,8 @@ function call(tel: string) {
 
 export default function PharmacyScreen() {
   const location = useLocation();
+  // 홈의 "지금 문 연 가장 가까운 약국" 카드로 들어오면 open에 누른 시각이 온다 → 영업 중 필터를 켠다.
+  const { open } = useLocalSearchParams<{ open?: string }>();
   // 탭에 돌아올 때 위치를 새로 잡는다 (1분 안에 잡았으면 그대로). 설정에서 권한을 켜고 돌아온 경우도 여기서 반영된다.
   useFocusEffect(
     useCallback(() => {
@@ -115,30 +110,43 @@ export default function PharmacyScreen() {
   } else if (!location.coords) {
     body = <Message title="내 위치를 찾고 있어요" text="잠시만 기다려 주세요." />;
   } else {
-    body = <Nearest lat={location.coords.lat} lon={location.coords.lon} />;
+    body = <Nearest lat={location.coords.lat} lon={location.coords.lon} openRequest={open} />;
   }
 
-  return <TabScreen title="지금 문 연 곳">{body}</TabScreen>;
+  return <TabScreen title="내 주변 약국">{body}</TabScreen>;
 }
 
-function Nearest({ lat, lon }: { lat: number; lon: number }) {
+function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequest?: string }) {
   const theme = useTheme();
   const now = useNow();
   const map = useRef<MapView>(null);
-  const [filter, setFilter] = useState<Filter>('open');
+  const [filters, setFilters] = useState<Filter[]>(openRequest ? ['open'] : []);
   const [selected, setSelected] = useState<number | null>(null);
   const [shown, setShown] = useState(PAGE);
-  // 5km 안에서 조건에 맞는 약국 전부 (가까운 순). 화면에는 shown곳까지만 그린다.
+  // 5km 안에서 켠 필터에 맞는 약국 전부 (가까운 순). 화면에는 shown곳까지만 그린다.
   const all = useMemo(
-    () => nearby(lat, lon, now, { filter, limit: Infinity, radius: RADIUS }),
-    [lat, lon, now, filter],
+    () => nearby(lat, lon, now, { filters, limit: Infinity, radius: RADIUS }),
+    [lat, lon, now, filters],
   );
   const list = all.slice(0, shown);
 
-  const changeFilter = (next: Filter) => {
-    setFilter(next);
+  const changeFilters = (next: Filter[]) => {
+    setFilters(next);
     setShown(PAGE);
   };
+  const toggle = (key: Filter) =>
+    changeFilters(filters.includes(key) ? filters.filter((f) => f !== key) : [...filters, key]);
+
+  // 홈 카드로 다시 들어올 때마다(누른 시각이 바뀔 때) 영업 중 필터만 켠다.
+  const [handledRequest, setHandledRequest] = useState(openRequest);
+  if (openRequest !== handledRequest) {
+    setHandledRequest(openRequest);
+    if (openRequest) changeFilters(['open']);
+  }
+
+  const countLabel = FILTERS.filter((f) => filters.includes(f.key))
+    .map((f) => f.count)
+    .join(' · ');
 
   // 위치가 더 정확해지면 지도도 따라간다 (처음 위치는 initialRegion).
   useEffect(() => {
@@ -165,13 +173,13 @@ function Nearest({ lat, lon }: { lat: number; lon: number }) {
     <>
       <View style={styles.filters}>
         {FILTERS.map(({ key, label }) => {
-          const on = filter === key;
+          const on = filters.includes(key);
           return (
             <Pressable
               key={key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              onPress={() => changeFilter(key)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+              onPress={() => toggle(key)}
               style={[
                 styles.filter,
                 on
@@ -214,13 +222,13 @@ function Nearest({ lat, lon }: { lat: number; lon: number }) {
         <Message
           title="조건에 맞는 약국이 없어요"
           text="5km 안에서 찾았어요. 다른 조건을 골라 보세요."
-          action={filter === 'all' ? undefined : '가까운 순으로 보기'}
-          onAction={() => changeFilter('all')}
+          action={filters.length === 0 ? undefined : '필터 모두 끄기'}
+          onAction={() => changeFilters([])}
         />
       ) : (
         <>
           <ThemedText themeColor="textSecondary" style={styles.count}>
-            5km 안 {COUNT_LABEL[filter]} {all.length.toLocaleString()}곳
+            5km 안 {countLabel ? `${countLabel} ` : ''}약국 {all.length.toLocaleString()}곳
           </ThemedText>
           {list.map((item) => (
             <Row

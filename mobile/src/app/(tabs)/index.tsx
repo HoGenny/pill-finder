@@ -19,7 +19,7 @@ function nearestPharmacyText(location: ReturnType<typeof useLocation>): string {
   if (!hasPharmacyData) return '곧 찾아 드릴게요';
   if (location.status !== 'granted') return '위치를 허용하면 찾아 드려요';
   if (!location.coords) return '내 위치를 찾고 있어요';
-  const [first] = nearby(location.coords.lat, location.coords.lon, new Date(), { filter: 'open', limit: 1 });
+  const [first] = nearby(location.coords.lat, location.coords.lon, new Date(), { filters: ['open'], limit: 1 });
   return first ? `${first.pharmacy.name} · ${describe(first)}` : '5km 안에 지금 문 연 약국이 없어요';
 }
 
@@ -156,7 +156,10 @@ export default function HomeScreen() {
 
       <TodayCard />
 
-      <Card label="지금 문 연 가장 가까운 약국" onPress={() => router.navigate('/pharmacy')} style={styles.pharmacy}>
+      <Card
+        label="지금 문 연 가장 가까운 약국"
+        onPress={() => router.navigate({ pathname: '/pharmacy', params: { open: String(Date.now()) } })}
+        style={styles.pharmacy}>
         <View style={[styles.pharmacyIcon, { backgroundColor: theme.accentSoft }]}>
           <Icon name="pin" color={theme.accent} />
         </View>
