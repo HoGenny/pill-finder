@@ -9,6 +9,7 @@ import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
+import { alcoholNotes, EASY_SOURCE, EASY_UPDATED } from '@/lib/easy';
 import { hasIngredientInfo, ingredientsOf } from '@/lib/interactions';
 import { isRecentRecall, lotsText, RECALL_SOURCE, recallsFor, useRecalls, wholeRecall } from '@/lib/recalls';
 
@@ -37,6 +38,8 @@ export default function PillDetailScreen() {
     ['색', [pill.colorFront, pill.colorBack].filter(Boolean).join(' / ')],
     ['성상', pill.appearance],
   ];
+  // 설명서에 술 관련 문장이 있을 때만 보여 준다. 문장이 없다고 괜찮다는 뜻은 아니라서 그때는 아무것도 안 보인다.
+  const alcohol = alcoholNotes(pill.id);
 
   return (
     <ThemedView style={styles.screen}>
@@ -83,6 +86,33 @@ export default function PillDetailScreen() {
               </View>
             );
           })}
+
+        {alcohol.length > 0 && (
+          <View style={[styles.recall, { backgroundColor: theme.cautionSoft }]}>
+            <ThemedText style={[styles.recallTitle, { color: theme.caution }]}>술과 함께</ThemedText>
+            <ThemedText themeColor="textSecondary" style={styles.recallText}>
+              설명서에 이렇게 적혀 있어요.
+            </ThemedText>
+            {alcohol.map((note) => (
+              <View key={note} style={styles.bullet}>
+                <ThemedText style={[styles.recallText, { color: theme.caution }]}>•</ThemedText>
+                <ThemedText style={[styles.recallText, styles.bulletText]}>{note}</ThemedText>
+              </View>
+            ))}
+            <ThemedText themeColor="textSecondary" style={styles.recallText}>
+              {EASY_SOURCE} · {EASY_UPDATED}
+            </ThemedText>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="상황별 약 안내 보기"
+              onPress={() => router.push({ pathname: '/guide', params: { tab: 'alcohol' } })}
+              hitSlop={8}
+              style={({ pressed }) => [styles.guideLink, { opacity: pressed ? 0.6 : 1 }]}>
+              <ThemedText style={[styles.guideLinkText, { color: theme.caution }]}>상황별 약 안내 보기</ThemedText>
+              <Icon name="chevron" size={14} color={theme.caution} strokeWidth={2.2} />
+            </Pressable>
+          </View>
+        )}
 
         {pill.sample && <Notice>실제 약이 아닌 예시 데이터예요.</Notice>}
 
@@ -140,6 +170,25 @@ const styles = StyleSheet.create({
   recallText: {
     fontSize: 13,
     lineHeight: 19,
+  },
+  bullet: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  bulletText: {
+    flex: 1,
+  },
+  guideLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 2,
+    marginTop: 4,
+  },
+  guideLinkText: {
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: 700,
   },
   checkButton: {
     height: 56,

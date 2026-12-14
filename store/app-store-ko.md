@@ -51,6 +51,13 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 - 여러 약을 고르면 식약처 DUR 정보로 병용금기 조합과 겹치는 성분이 있는지 알려 드려요.
 
 
+■ 상황별 약 안내
+- 술을 마셨을 때: 내 약통에 있는 약의 식약처 설명서(e약은요)에서 술 관련 주의 문장을 모아 보여 드려요.
+- 두통·생리통: 이런 증상에 쓰는 일반의약품을 성분 계열별로 묶고, 설명서의 주의 문장을 고치지 않고 그대로 보여 드려요.
+- 내 약통에 있는 약과 성분이 겹치거나 같이 먹으면 안 되는 성분이 있으면 알려 드려요.
+- 알록은 약을 골라 드리거나 순위를 매기지 않아요. 목록은 가나다순이에요. 어떤 약을 먹을지는 약사에게 물어봐 주세요.
+
+
 ■ 약봉투만 찍으면 내 약통 정리 끝
 - 약봉투를 찍으면 약 이름과 복용법을 읽어 내 약통에 담아 드려요.
 - 알림을 허용하면 내 약통에 있는 약이 회수·판매중지됐을 때 알려 드려요.
@@ -97,7 +104,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 
 
 ■ 데이터 출처
-- 식품의약품안전처 의약품 낱알식별 정보, 의약품 제품 허가정보, DUR 성분정보, 의약품 회수·판매중지 정보 (공공데이터포털)
+- 식품의약품안전처 의약품 낱알식별 정보, 의약품 제품 허가정보, DUR 성분정보, 의약품개요정보(e약은요), 의약품 회수·판매중지 정보 (공공데이터포털)
 - 국립중앙의료원 전국 약국 정보 (공공데이터포털)
 - 사진 인식 모델은 과학기술정보통신부의 재원으로 한국지능정보사회진흥원의 지원을 받아 구축된 "약품식별 인공지능 개발을 위한 경구약제 이미지 데이터"를 활용하여 학습했습니다.
 
@@ -132,6 +139,7 @@ Alrok helps users identify pills and manage their medications. All features work
 - Photo search: tap the camera button and take or choose a photo of a single pill. Recognition runs on-device with a Core ML model; photos are not uploaded. The model currently recognizes 904 pills. When the imprint text on the pill is legible, the app also reads it on-device (Apple Vision) and searches all 25,532 MFDS pills. The results screen also offers search by shape, color and imprint.
 - Search by imprint/shape/color: Home > "모양·색·각인".
 - Interaction check: Home > "같이 먹어도 될까?" uses the Korean MFDS DUR data.
+- Situation guide: Home > "상황별 약 안내" card (below "같이 먹어도 될까?"), with tabs "술 마셨을 때" (after drinking alcohol), "두통" (headache) and "생리통" (period pain). It is also reachable from 내 약통 tab > "술 마셨을 때 확인하기" and from a pill detail screen whose leaflet mentions alcohol. The headache and period-pain tabs work right away. The alcohol tab reads the user's own medicines, so add one first: 내 약통 tab > "+" > "사진 없이 직접 입력할게요" > search a name such as 타이레놀 and pick it > "저장" > "내 약통에 등록". The guide shows the alcohol-related sentences from the leaflets of the medicines in the user's cabinet, and the ingredient families of over-the-counter medicines used for headache or period pain. All text is quoted verbatim from the MFDS "e약은요" (Easy Drug Information) public leaflets with the source and date shown. The app does not recommend, rank or sell any drug: lists are in Korean alphabetical order and labeled as such, it never says how many hours to wait after drinking, and every guide screen ends with example questions to ask a pharmacist and a button to find nearby open pharmacies. It also flags ingredients that overlap or are contraindicated with the user's own medicines (MFDS DUR data).
 - Nearby pharmacies: the 약국 tab uses location only while the app is in use. Pharmacy data covers South Korea only. Outside Korea (no pharmacy within 50 km) the tab shows a notice that only Korean pharmacies are included. In Korea it lists pharmacies within 5 km with open now / late night / holiday filters, and if there is none within 5 km it shows the 10 nearest. If you can simulate a location, Seoul (37.5663, 126.9779) shows the full list.
 - Medication reminders and recall alerts use local notifications, only if the user allows notifications.
 
@@ -156,7 +164,7 @@ Alrok is an information and reminder tool. It does not diagnose, prescribe, sell
 | 연락처 정보 > 이름 (닉네임. Apple·카카오 이름이 처음에 채워진다) | 로그인할 때 | 예 | 아니요 | 앱 기능 |
 | 연락처 정보 > 이메일 주소 | 로그인할 때 | 예 | 아니요 | 앱 기능 |
 | 식별자 > 사용자 ID | 로그인할 때 | 예 | 아니요 | 앱 기능 |
-| 사용자 콘텐츠 > 사진 또는 비디오 (카카오 프로필 사진 주소. 카카오 콘솔에서 프로필 사진 동의 항목을 끄면 이 줄은 뺀다) | 카카오로 로그인할 때, 카카오가 제공하는 경우 | 예 | 아니요 | 앱 기능 |
+| 사용자 콘텐츠 > 사진 또는 비디오 (카카오 프로필 사진 주소. 카카오 콘솔에서 동의 항목을 끄면 로그인이 KOE205 오류로 막혀 켜 둔다) | 카카오로 로그인할 때, 카카오가 제공하는 경우 | 예 | 아니요 | 앱 기능 (설정 화면 프로필 표시) |
 
 - 위치, 사진, 카메라는 기기 안에서만 쓰고 보내지 않으므로 "수집"에 넣지 않는다.
 - 광고·분석 도구가 없으므로 추적은 "아니요".

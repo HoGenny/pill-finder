@@ -13,6 +13,7 @@
 | [식약처 의약품 제품 허가정보](https://www.data.go.kr/data/15095677/openapi.do) | 제품별 주성분 | 같은 인증키로 활용신청 후 `scripts/fetch_dur.py` 실행 |
 | [식약처 DUR 성분정보](https://www.data.go.kr/data/15056780/openapi.do) | 성분 조합 병용금기와 사유, 효능군 중복 | 〃 |
 | [식약처 DUR 품목정보](https://www.data.go.kr/data/15059486/openapi.do) | 제품 단위 병용금기 (앱 데이터 검증용) | 〃 |
+| [식약처 의약품개요정보(e약은요)](https://www.data.go.kr/data/15075057/openapi.do) | 약 설명서 문장 (술 주의, 두통·생리통에 쓰는 일반의약품과 주의 문장) | 같은 인증키로 활용신청 후 `scripts/fetch_easy_drug.py` 실행 |
 | [국립중앙의료원 전국 약국 정보](https://www.data.go.kr/data/15000576/openapi.do) | 약국 위치, 요일별·공휴일 영업시간 | 같은 인증키로 활용신청 후 `scripts/fetch_pharmacy.py` 실행 |
 | [식약처 의약품 회수·판매중지 정보](https://www.data.go.kr/data/15059114/openapi.do) | 회수 품목·사유·제조번호·회수 명령일 | 같은 인증키로 활용신청. GitHub Actions가 매일 `scripts/fetch_recalls.py` 실행 |
 | [한국천문연구원 특일 정보](https://www.data.go.kr/data/15012690/openapi.do) | 올해·내년 공휴일 (대체공휴일 포함) | 〃 (없으면 공휴일 영업시간 없이 만듦) |
@@ -139,6 +140,20 @@ cd ml
 - 974종 중 904종이 앱의 낱알식별 목록에 있어 사진으로 찾을 수 있습니다 (나머지 70종은 결과에서 뺌).
 - 많이 틀리는 약은 여전히 같은 성분 복제약 캡슐끼리입니다 (세프레캡슐↔일양세파클러캡슐, 프레갈캡슐↔케이발린캡슐, 세러캡슐↔세라캡슐 등 프레가발린·세파클러 캡슐).
 
+## 상황별 약 안내 데이터 (e약은요)
+
+`scripts/fetch_easy_drug.py`는 식약처 e약은요(의약품개요정보)를 받아 앱의 "상황별 약 안내"가 읽는 `mobile/src/data/easy.json`을 만듭니다. 앱은 약을 고르거나 권하지 않고, 식약처 설명서 문장을 고치지 않고 그대로 보여 줍니다.
+
+```bash
+python3 ml/scripts/fetch_easy_drug.py             # 받기 + 앱 데이터 만들기 (약 1분, 낱알식별·DUR 데이터를 먼저 만든 뒤)
+python3 ml/scripts/fetch_easy_drug.py --from-raw  # 받아 둔 원본(ml/data/easy_raw.json)으로 앱 데이터만 다시 만들기
+```
+
+- **만드는 것:** 약마다 설명서의 술 관련 문장(`alcohol`), 두통·생리통 효능이 적힌 일반의약품을 진통 성분 계열별로 묶은 목록과 계열별 주의 문장(술·위장·간·임신 수유, `guide`), 설명서가 있는 약 목록(`covered`, 앱에서 "설명서에 술 문장 없음"과 "설명서 정보 없음"을 가르는 데 씀).
+- **빈 데이터 막기:** 받은 약이 `MIN_EXPECTED`(4,000개)보다 적으면 API가 잠깐 비정상 응답을 준 것으로 보고 저장하지 않고 멈춥니다.
+- **데이터 수 (2026-12-11 기준):** e약은요 4,755개 중 앱의 낱알식별 목록에 있는 약 2,758개, 그중 술 관련 문장이 있는 약 887개. 두통은 성분 계열 5개·약 242개, 생리통은 5개 묶음·약 220개. 묶음 순서는 가나다순이고 순위가 아닙니다.
+- **출처:** 식품의약품안전처 의약품개요정보(e약은요), 공공데이터포털. 앱 화면에는 "식약처 e약은요 기준"과 데이터 날짜를 함께 적습니다. 대부분의 전문의약품(처방약)은 e약은요에 없어서 앱은 "설명서 정보가 없는 약"으로 보여 주고 의사·약사에게 물어보도록 안내합니다.
+
 ## 스크립트
 
 | 명령 | 하는 일 |
@@ -149,6 +164,7 @@ cd ml
 | `python3 ml/scripts/fetch_dur.py` | 주성분·DUR 받기 (약 3분, 낱알식별을 먼저 받은 뒤). 원본은 `ml/data/`, 앱 데이터는 `mobile/src/data/dur.json`에 저장 |
 | `python3 ml/scripts/fetch_dur.py --from-raw` | 받아 둔 원본으로 앱 데이터만 다시 만들기 |
 | `python3 ml/scripts/fetch_pharmacy.py` | 약국·공휴일 받기. 원본은 `ml/data/`, 앱 데이터는 `mobile/src/data/pharmacies.json`에 저장 |
+| `python3 ml/scripts/fetch_easy_drug.py` | e약은요 받기. 원본은 `ml/data/easy_raw.json`, 앱 데이터는 `mobile/src/data/easy.json`에 저장 (`--from-raw`로 앱 데이터만 다시 만들기) |
 | `python3 ml/scripts/fetch_recalls.py` | 회수·판매중지 목록 받기 (`ml/data/recalls.json`). 앱이 받는 파일은 Actions가 `data` 브랜치에 올림 |
 | `python3 -I ml/scripts/test_fetch_recalls.py` | 회수 목록 변환 테스트 (네트워크 없이) |
 | `python3 -I ml/scripts/test_fetch_pharmacy.py` | 약국 응답 변환 테스트 (네트워크 불필요) |

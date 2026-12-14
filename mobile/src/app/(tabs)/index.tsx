@@ -1,6 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Notice } from '@/components/notice';
@@ -75,6 +76,16 @@ function Tile({
         </ThemedText>
       </View>
     </Card>
+  );
+}
+
+/** 상황별 약 안내 카드의 안내(i) 아이콘. Icon과 같은 24×24 선 아이콘이다. */
+function GuideIcon({ color }: { color: string }) {
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round">
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="M12 11v5.5M12 7.5v.01" strokeWidth={2.2} />
+    </Svg>
   );
 }
 
@@ -157,16 +168,32 @@ export default function HomeScreen() {
         />
       </View>
 
+      <Card
+        label="상황별 약 안내. 술 마셨을 때, 두통, 생리통"
+        onPress={() => router.push('/guide')}
+        style={styles.rowCard}>
+        <View style={[styles.rowIcon, { backgroundColor: theme.accentSoft }]}>
+          <GuideIcon color={theme.accent} />
+        </View>
+        <View style={styles.rowText}>
+          <ThemedText style={styles.cardTitle}>상황별 약 안내</ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.caption}>
+            술 마셨을 때 · 두통 · 생리통
+          </ThemedText>
+        </View>
+        <Icon name="chevron" size={18} color={theme.textSecondary} strokeWidth={2} />
+      </Card>
+
       <TodayCard />
 
       <Card
         label="지금 문 연 가장 가까운 약국"
         onPress={() => router.navigate({ pathname: '/pharmacy', params: { open: String(Date.now()) } })}
-        style={styles.pharmacy}>
-        <View style={[styles.pharmacyIcon, { backgroundColor: theme.accentSoft }]}>
+        style={styles.rowCard}>
+        <View style={[styles.rowIcon, { backgroundColor: theme.accentSoft }]}>
           <Icon name="pin" color={theme.accent} />
         </View>
-        <View style={styles.pharmacyText}>
+        <View style={styles.rowText}>
           <ThemedText themeColor="textSecondary" style={styles.caption}>
             지금 문 연 가장 가까운 약국
           </ThemedText>
@@ -296,7 +323,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: 500,
   },
-  pharmacy: {
+  rowCard: {
     minHeight: 72,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -304,14 +331,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  pharmacyIcon: {
+  rowIcon: {
     width: 44,
     height: 44,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pharmacyText: {
+  rowText: {
     flex: 1,
     gap: 1,
   },

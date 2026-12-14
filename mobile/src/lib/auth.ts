@@ -23,8 +23,9 @@ export type AuthState =
   | { status: 'loading' }
   | { status: 'signedOut' }
   /** 로그인은 했고 가입(닉네임·동의)을 아직 안 마침 */
-  | { status: 'needsSignup'; user: User; provider: Provider; suggestedName: string }
-  | { status: 'signedIn'; user: User; provider: Provider; profile: Profile };
+  | { status: 'needsSignup'; user: User; provider: Provider; suggestedName: string; avatarUrl: string | null }
+  /** avatarUrl: 카카오 프로필 사진 주소 (https만). 애플이거나 카카오가 주지 않았으면 null */
+  | { status: 'signedIn'; user: User; provider: Provider; profile: Profile; avatarUrl: string | null };
 
 let state: AuthState = supabase ? { status: 'loading' } : { status: 'unconfigured' };
 const listeners = new Set<() => void>();
@@ -78,6 +79,20 @@ function nameFrom(user: User): string {
 }
 
 /**
+ * 카카오 프로필 사진 주소. Supabase가 로그인할 때 계정 정보(user_metadata)에 넣어 둔 값을 읽기만 한다 (서버에 따로 저장하지 않음).
+ * 설정의 프로필에 보여 주는 데만 쓴다. 카카오 사진 서버(kakaocdn.net)가 http 주소를 주면 https로 바꾸고, 그 밖의 http 주소는 쓰지 않는다.
+ */
+function avatarFrom(user: User): string | null {
+  if (providerOf(user) !== 'kakao') return null;
+  const meta = user.user_metadata ?? {};
+  const raw = [meta.avatar_url, meta.picture].find((value) => typeof value === 'string' && value.trim());
+  if (typeof raw !== 'string') return null;
+  // React Native의 URL은 일부 속성을 지원하지 않아 정규식으로 본다.
+  const url = raw.trim().replace(/^http:\/\/([\w-]+\.)*kakaocdn\.net\//i, (head) => head.replace(/^http:/i, 'https:'));
+  return /^https:\/\/[^\s/]+\//i.test(url) ? url : null;
+}
+
+/**
  * applyUser를 부르거나 로그아웃할 때마다 늘린다. 프로필을 읽는 사이 로그아웃했거나 더 새로 부른 것이 있으면
  * 앞의 결과로 로그인 상태를 되돌리지 않는다 (예: 불러오는 중에 이 기기의 데이터 지우기).
  */
@@ -116,10 +131,10 @@ async function applyUser(user: User | null) {
     if (epoch !== authEpoch) return;
   }
   if (!profile) {
-    setState({ status: 'needsSignup', user, provider, suggestedName: nameFrom(user) });
+    setState({ status: 'needsSignup', user, provider, suggestedName: nameFrom(user), avatarUrl: avatarFrom(user) });
     return;
   }
-  setState({ status: 'signedIn', user, provider, profile });
+  setState({ status: 'signedIn', user, provider, profile, avatarUrl: avatarFrom(user) });
   startSync(user.id);
 }
 

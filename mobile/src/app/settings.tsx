@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -72,6 +73,35 @@ function when(iso: string): string {
   return dayKey(date) === dayKey(new Date()) ? `오늘 ${time}` : `${date.getMonth() + 1}월 ${date.getDate()}일 ${time}`;
 }
 
+/** 프로필 사진. 카카오 프로필 사진이 있으면 보여 주고, 없거나 못 받으면 사람 아이콘을 둔다. */
+function Avatar({ auth }: { auth: AuthState }) {
+  const theme = useTheme();
+  // 어느 주소가 실패했는지 함께 저장해서, 주소가 바뀌면 다시 받아 본다.
+  const [failed, setFailed] = useState<string | null>(null);
+  // 가입을 마쳐 처리방침에 동의한 뒤에만 카카오 사진을 불러온다.
+  const uri = auth.status === 'signedIn' ? auth.avatarUrl : null;
+  return (
+    <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
+      {auth.status === 'loading' ? (
+        <ActivityIndicator color={theme.accent} />
+      ) : (
+        <Icon name="person" size={26} color={theme.accent} />
+      )}
+      {uri && failed !== uri && (
+        <Image
+          source={{ uri }}
+          style={[StyleSheet.absoluteFill, styles.avatarPhoto]}
+          contentFit="cover"
+          transition={150}
+          accessible
+          accessibilityLabel="프로필 사진"
+          onError={() => setFailed(uri)}
+        />
+      )}
+    </View>
+  );
+}
+
 function ProfileCard({ auth }: { auth: AuthState }) {
   const theme = useTheme();
   let title = '로그인하기';
@@ -119,13 +149,7 @@ function ProfileCard({ auth }: { auth: AuthState }) {
         styles.profile,
         { backgroundColor: theme.backgroundElement, opacity: pressed ? 0.7 : 1 },
       ]}>
-      <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
-        {auth.status === 'loading' ? (
-          <ActivityIndicator color={theme.accent} />
-        ) : (
-          <Icon name="person" size={26} color={theme.accent} />
-        )}
-      </View>
+      <Avatar auth={auth} />
       <View style={styles.profileText}>
         <ThemedText style={styles.profileName} numberOfLines={1}>
           {title}
@@ -290,6 +314,10 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarPhoto: {
+    borderRadius: 26,
   },
   profileText: {
     flex: 1,

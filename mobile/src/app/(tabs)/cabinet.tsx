@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
@@ -12,6 +13,7 @@ import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { describeDosage } from '@/lib/bag-parser';
 import { cabinet, groupTitle, removeGroup, shortName, updateGroupMeds, useCabinet, type MedGroup } from '@/lib/cabinet';
+import { checkAlcohol } from '@/lib/easy';
 import { rescheduleAll } from '@/lib/notifications';
 import { isRecentRecall, recallsFor, useRecalls, wholeRecall } from '@/lib/recalls';
 import { matchReminderToDosage, periodText, removeReminder, useReminders } from '@/lib/reminders';
@@ -131,6 +133,23 @@ function Group({ group }: { group: MedGroup }) {
   );
 }
 
+/** 내 약통 약 중 설명서에 술 관련 문장이 있는 약의 수 (같은 약은 한 번만) */
+function alcoholNoteCount(groups: MedGroup[]): number {
+  const meds = groups.flatMap((group) => group.meds.map(({ pillId, name }) => ({ pillId, name })));
+  return checkAlcohol(meds).filter((check) => check.status === 'notes').length;
+}
+
+/** 술잔 아이콘. Icon과 같은 24×24 선 아이콘 */
+function GlassIcon({ color }: { color: string }) {
+  const stroke = { stroke: color, strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" accessible={false}>
+      <Path {...stroke} d="M7 4h10l-1.2 14.2a2 2 0 0 1-2 1.8h-3.6a2 2 0 0 1-2-1.8z" />
+      <Path {...stroke} d="M7.5 9h9" />
+    </Svg>
+  );
+}
+
 /** 묶음 아래 복약 알림 줄: 알림이 있으면 시간, 없으면 만들기 */
 function ReminderRow({ group }: { group: MedGroup }) {
   const theme = useTheme();
@@ -166,6 +185,7 @@ function ReminderRow({ group }: { group: MedGroup }) {
 export default function CabinetScreen() {
   const theme = useTheme();
   const groups = useCabinet();
+  const alcoholCount = alcoholNoteCount(groups);
 
   return (
     <TabScreen
@@ -201,6 +221,30 @@ export default function CabinetScreen() {
             ]}>
             <Icon name="shield" color={theme.accent} />
             <ThemedText style={[styles.checkLabel, { color: theme.accent }]}>같이 먹어도 될까? 확인하기</ThemedText>
+            <Icon name="chevron" size={18} color={theme.accent} strokeWidth={2} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              alcoholCount > 0
+                ? `술 마셨을 때 확인하기, 설명서에 술 주의가 있는 약 ${alcoholCount}개`
+                : '술 마셨을 때 확인하기'
+            }
+            onPress={() => router.push({ pathname: '/guide', params: { tab: 'alcohol' } })}
+            style={({ pressed }) => [
+              styles.checkButton,
+              styles.checkButtonTall,
+              { backgroundColor: theme.accentSoft, opacity: pressed ? 0.7 : 1 },
+            ]}>
+            <GlassIcon color={theme.accent} />
+            <View style={styles.checkText}>
+              <ThemedText style={[styles.checkTitle, { color: theme.accent }]}>술 마셨을 때 확인하기</ThemedText>
+              {alcoholCount > 0 && (
+                <ThemedText style={[styles.checkSub, { color: theme.caution }]}>
+                  설명서에 술 주의가 있는 약 {alcoholCount}개
+                </ThemedText>
+              )}
+            </View>
             <Icon name="chevron" size={18} color={theme.accent} strokeWidth={2} />
           </Pressable>
           {groups.map((group) => (
@@ -284,6 +328,26 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     fontWeight: 700,
+  },
+  // 제목·부제 두 줄이 쌓이는 배너: 글자를 키워도 잘리지 않게 높이를 고정하지 않아요
+  checkButtonTall: {
+    height: undefined,
+    minHeight: 56,
+    paddingVertical: 10,
+  },
+  checkText: {
+    flex: 1,
+  },
+  // 부제가 붙는 배너의 제목: 세로로 쌓이므로 flex 없이 글자 높이만큼
+  checkTitle: {
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: 700,
+  },
+  checkSub: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: 500,
   },
   groupHeader: {
     flexDirection: 'row',
