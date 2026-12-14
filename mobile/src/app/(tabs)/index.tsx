@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -12,11 +12,12 @@ import { ThemedText } from '@/components/themed-text';
 import { usingSampleData } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { refreshLocation, useLocation } from '@/lib/location';
-import { describe, hasPharmacyData, isCovered, nearby } from '@/lib/pharmacies';
+import { closest, describe, hasPharmacyData, isCovered, nearby } from '@/lib/pharmacies';
+import { useNow } from '@/lib/pharmacy-distance';
 import { findByPhoto, openResult } from '@/lib/photo';
 
-/** 홈 약국 카드 문구: 위치가 있으면 지금 문 연 가장 가까운 약국 */
-function nearestPharmacyText(location: ReturnType<typeof useLocation>): string {
+/** 홈 약국 카드 문구: 위치가 있으면 지금 문 연 가장 가까운 약국 (5km 안에 없으면 더 먼 곳까지) */
+function nearestPharmacyText(location: ReturnType<typeof useLocation>, now: Date): string {
   if (!hasPharmacyData) return '곧 찾아 드릴게요';
   if (location.status === 'servicesOff') return '위치 서비스를 켜면 찾아 드려요';
   if (location.status === 'checking') return '내 위치를 찾고 있어요';
@@ -24,13 +25,18 @@ function nearestPharmacyText(location: ReturnType<typeof useLocation>): string {
   if (location.status !== 'granted') return '위치를 허용하면 찾아 드려요';
   if (!location.coords) return '내 위치를 찾고 있어요';
   const { lat, lon } = location.coords;
-  const [first] = nearby(lat, lon, new Date(), { filters: ['open'], limit: 1 });
+  const [near] = nearby(lat, lon, now, { filters: ['open'], limit: 1 });
   // 한국 밖이면 약국 정보가 없다.
-  if (!first && !isCovered(lat, lon)) return '대한민국 약국만 찾을 수 있어요';
+  if (!near && !isCovered(lat, lon)) return '대한민국 약국만 찾을 수 있어요';
+  // 5km 안에 없으면 약국 탭처럼 더 먼 곳까지 찾는다.
+  const first = near ?? closest(lat, lon, now, { filters: ['open'], limit: 1 })[0];
   // '정확한 위치'가 꺼져 있으면 위치가 몇 km까지 어긋나므로 가장 가까운 약국과 거리를 짚지 않는다.
-  if (location.approximate) return first ? '근처에 문 연 약국이 있어요' : '근처에서 문 연 약국을 못 찾았어요';
+  if (location.approximate) {
+    if (near) return '근처에 문 연 약국이 있어요';
+    return first ? '조금 먼 곳에 문 연 약국이 있어요' : '근처에서 문 연 약국을 못 찾았어요';
+  }
   if (first) return `${first.pharmacy.name} · ${describe(first)}`;
-  return '5km 안에 지금 문 연 약국이 없어요';
+  return '가까운 곳에 지금 문 연 약국이 없어요';
 }
 
 /** 홈 약국 카드 위 작은 글씨. 대략적인 위치면 '가장 가까운'이라 하지 않는다. */
@@ -102,8 +108,10 @@ function GuideIcon({ color }: { color: string }) {
   );
 }
 
-/** 시안 속 파란 카드 오른쪽의 알약 두 개. 장식이라 읽지 않게 한다. */
+/** 시안 속 파란 카드 오른쪽의 알약 두 개. 장식이라 읽지 않게 한다. 글자를 키우면 글자와 겹치므로 그리지 않는다. */
 function HeroPills() {
+  const { fontScale } = useWindowDimensions();
+  if (fontScale > 1.1) return null;
   return (
     <View
       pointerEvents="none"
@@ -121,12 +129,14 @@ function HeroPills() {
 export default function HomeScreen() {
   const theme = useTheme();
   const location = useLocation();
+  // 카드를 띄워 둔 동안에도 1분마다 영업 여부를 다시 본다.
+  const now = useNow();
   useFocusEffect(
     useCallback(() => {
       refreshLocation(60_000);
     }, []),
   );
-  const nearestText = nearestPharmacyText(location);
+  const nearestText = nearestPharmacyText(location, now);
   const nearestCaption = nearestPharmacyCaption(location);
 
   return (
@@ -144,7 +154,7 @@ export default function HomeScreen() {
           <Icon name="person" color={theme.text} />
         </Pressable>
       }>
-      <View style={[styles.hero, { backgroundColor: theme.accent }]}>
+      <View style={[styles.hero, { backgroundColor: theme.accentFill }]}>
         <HeroPills />
         <View style={styles.heroText}>
           <ThemedText style={styles.heroTitle}>사진으로 찾기</ThemedText>
@@ -236,12 +246,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // 높이 대신 최소 높이: 기본 글자 크기에서는 164 그대로, 글자를 키우면 카드가 늘고 버튼이 다음 줄로 내려간다.
   hero: {
-    height: 164,
+    minHeight: 164,
     padding: 20,
     borderRadius: 28,
     overflow: 'hidden',
     justifyContent: 'space-between',
+    // 기본 크기에서는 글과 버튼 사이가 이보다 넓어 그대로다.
+    gap: 12,
   },
   capsule: {
     position: 'absolute',
@@ -289,11 +302,14 @@ const styles = StyleSheet.create({
   },
   heroButtons: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   heroButton: {
-    height: 46,
+    minHeight: 46,
+    maxWidth: '100%',
     paddingHorizontal: 16,
+    paddingVertical: 8,
     borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
@@ -307,6 +323,7 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   heroButtonLabel: {
+    flexShrink: 1,
     fontSize: 15,
     lineHeight: 20,
     fontWeight: 700,

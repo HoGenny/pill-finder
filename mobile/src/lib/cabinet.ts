@@ -1,4 +1,4 @@
-import type { FoundMed } from '@/lib/bag-parser';
+import { stripParens, type FoundMed } from '@/lib/bag-parser';
 import { logEvent } from '@/lib/history';
 import { createStore, newId } from '@/lib/store';
 
@@ -68,7 +68,7 @@ export function groupSummary(meds: { name: string }[]): string {
   return meds.length > 1 ? `${first} 외 ${meds.length - 1}개` : first;
 }
 
-/** 화면에 보일 이름: 괄호 속 성분명은 뺀다. */
+/** 화면에 보일 이름: 괄호 속 성분명과 수출명은 뺀다. 괄호가 겹쳐도 다 뺀다 ("스티렌정(애엽…(20→1))" → "스티렌정"). */
 export function shortName(name: string): string {
-  return name.replace(/\(.*?\)/g, '').trim();
+  return stripParens(name);
 }

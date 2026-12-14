@@ -3,7 +3,7 @@ import { Alert, AppState, Platform, type NativeEventSubscription } from 'react-n
 
 import type { MedGroup } from '@/lib/cabinet';
 import type { Reminder } from '@/lib/reminders';
-import { createStore, onStoreChange, stores } from '@/lib/store';
+import { createStore, onStoreChange, onStoreCorrupt, stores } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 
 /**
@@ -15,6 +15,7 @@ import { supabase } from '@/lib/supabase';
  * - 기기만 바뀜 → 올린다
  * - 둘 다 바뀜 → base와 견줘 양쪽에서 바뀐 것만 합쳐서 올린다 (한쪽에서 지운 약·알림, 되돌린 복약 표시는 그대로 지운다)
  * - 이 계정으로 처음 맞춤(base 없음) → 둘을 모두 남기고 합쳐서 올린다
+ * 올릴 때는 받을 때 본 서버 시각이 그대로일 때만 고친다 (그사이 다른 기기가 올렸으면 다시 받아 합친 뒤 올린다).
  * 서버에 올리는 값의 모양은 그대로라 예전 버전 앱도 읽을 수 있다.
  * 이 기기가 다른 계정과 맞추던 중이었다면 기기 것을 새 계정에 합치지 않고, 새 계정의 백업으로 바꾼다.
  * 이때 기기에 내 약통·알림이 남아 있으면 지우기 전에 사용자에게 묻는다.
@@ -176,6 +177,8 @@ let again = false;
 let lastPull = 0;
 /** 키마다 기기에서 바꾼 횟수. 올리는 사이 또 바뀌었는지 알려고 센다. */
 const changes: Record<SyncedKey, number> = { 'cabinet.v1': 0, 'reminders.v1': 0 };
+/** 다른 기기와 올리는 때가 겹쳐 다시 받아 합치는 횟수. 넘으면 다음 기회에 한다. */
+const MAX_CONFLICT_RETRIES = 3;
 /** 계정에서 받은 값을 기기에 넣은 뒤 부른다 (알림 다시 예약 등). _layout에서 정한다. */
 let afterPull: () => void = () => {};
 
@@ -187,42 +190,102 @@ export function setAfterPull(callback: () => void) {
 onStoreChange((key) => {
   if (!isSynced(key)) return;
   changes[key] += 1;
-  meta.set((m) => ({
-    ...m,
-    keys: { ...m.keys, [key]: { ...m.keys[key], syncedAt: m.keys[key]?.syncedAt ?? '', dirty: true } },
-  }));
+  meta
+    .set((m) => ({
+      ...m,
+      keys: { ...m.keys, [key]: { ...m.keys[key], syncedAt: m.keys[key]?.syncedAt ?? '', dirty: true } },
+    }))
+    .catch((error) => console.warn('동기화 기록을 저장하지 못했어요', error));
   if (!userId) return;
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = setTimeout(syncNow, 2000);
 });
 
-/** 올리고 나서 true. 로그아웃했거나 계정이 바뀌어 올리지 않았으면 false, 실패하면 던진다. */
-async function push(id: string, keys: SyncedKey[]): Promise<boolean> {
+// 기기에 저장된 값이 깨져 처음 값으로 시작했으면, 마지막으로 맞춘 기록을 버린다.
+// 그러면 다음에 맞출 때 처음 맞추는 것처럼 계정 백업과 둘 다 남겨 합친다 (빈 값으로 백업을 덮어쓰지 않게).
+onStoreCorrupt((key) => {
+  if (!isSynced(key)) return;
+  meta
+    .set((m) => {
+      const keys = { ...m.keys };
+      delete keys[key];
+      return { ...m, keys };
+    })
+    .catch((error) => console.warn('동기화 기록을 저장하지 못했어요', error));
+});
+
+/** 올린 줄의 서버 시각. 서버가 적은 그대로의 시각을 기억해야 다음에 서버 값과 바로 비교할 수 있다. */
+type SavedRow = { key: string; updated_at: string };
+
+/**
+ * 받을 때 본 서버 줄이 그대로일 때만 올린다 (seen: 그때 본 서버 시각, 줄이 없었으면 null).
+ * 그사이 다른 기기가 먼저 올렸으면 고치지 않는다: 덮어쓰면 그 기기에서 바꾼 것이 사라진다.
+ * 올리고 나서 true, 겹쳤으면 'conflict' (다시 받아 합친다). 로그아웃했거나 계정이 바뀌어 올리지 않았으면 false, 실패하면 던진다.
+ */
+async function push(id: string, keys: SyncedKey[], seen: Map<SyncedKey, string | null>): Promise<boolean | 'conflict'> {
   if (!supabase || userId !== id) return false;
-  if (keys.length === 0) return true;
-  const before = { ...changes };
-  const now = new Date().toISOString();
-  const values = new Map(keys.map((key) => [key, stores.get(key)?.get()]));
-  const rows = keys.map((key) => ({ user_id: id, key, value: values.get(key), updated_at: now }));
-  const { data, error } = await supabase.from('user_data').upsert(rows).select('key, updated_at');
-  if (error) throw error;
-  // 서버가 적은 그대로의 시각을 기억해야 다음에 서버 값과 바로 비교할 수 있다.
-  const saved = new Map<string, string>((data ?? []).map((row) => [row.key as string, row.updated_at as string]));
+  let conflict = false;
   for (const key of keys) {
-    const syncedAt = saved.get(key) ?? now;
+    if (userId !== id) return false;
+    const before = changes[key];
+    const value = stores.get(key)?.get();
+    const expected = seen.get(key) ?? null;
+    let now = new Date().toISOString();
+    // 새 시각이 본 시각과 같으면 겹쳤는지 알 수 없다: 1ms 뒤로 적는다.
+    if (sameTime(now, expected ?? undefined)) now = new Date(Date.parse(now) + 1).toISOString();
+    let saved: SavedRow | undefined;
+    if (expected === null) {
+      // 서버에 줄이 없었다: 새로 만든다. 그사이 다른 기기가 만들었으면(같은 키가 이미 있음) 겹친 것이다.
+      const { data, error } = await supabase
+        .from('user_data')
+        .insert({ user_id: id, key, value, updated_at: now })
+        .select('key, updated_at');
+      if (error && error.code !== '23505') throw error;
+      saved = (data as SavedRow[] | null)?.[0];
+    } else {
+      const { data, error } = await supabase
+        .from('user_data')
+        .update({ value, updated_at: now })
+        .eq('user_id', id)
+        .eq('key', key)
+        .eq('updated_at', expected)
+        .select('key, updated_at');
+      if (error) throw error;
+      saved = (data as SavedRow[] | null)?.[0];
+    }
+    if (userId !== id) return false;
+    if (!saved) {
+      conflict = true;
+      // 올리지 못했으니 바뀐 표시를 남긴다. 줄을 새로 만들다 겹쳤으면 지난 base는 지금 서버 줄과 상관없으니 버린다
+      // (다음에 둘 다 남겨 합친다).
+      await meta.set((m) => ({
+        ...m,
+        keys: {
+          ...m.keys,
+          [key]:
+            expected === null ? { syncedAt: '', dirty: true } : { ...m.keys[key], syncedAt: expected, dirty: true },
+        },
+      }));
+      continue;
+    }
     // 올리는 사이 또 바뀌었으면 바뀐 표시를 남겨 다음에 다시 올린다.
-    const dirty = changes[key] !== before[key];
+    const dirty = changes[key] !== before;
+    const syncedAt = saved.updated_at ?? now;
     await meta.set((m) => ({
       ...m,
-      keys: { ...m.keys, [key]: { syncedAt, dirty, base: values.get(key) } },
+      keys: { ...m.keys, [key]: { syncedAt, dirty, base: value } },
       lastSyncAt: new Date().toISOString(),
     }));
   }
-  return true;
+  return conflict ? 'conflict' : true;
 }
 
-/** 받고 올리기를 마치면 true. 로그아웃했거나 계정이 바뀌어 그만뒀으면 false, 실패하면 던진다. */
-async function pull(id: string): Promise<boolean> {
+/**
+ * 받고 올리기를 마치면 true. 로그아웃했거나 계정이 바뀌어 그만뒀으면 false, 실패하면 던진다.
+ * 올리는 사이 다른 기기가 먼저 올렸으면 'conflict' (다시 받아 합친다).
+ * 기기 저장소를 읽지 못했으면 ready()가 던져서, 빈 값을 합치거나 올리지 않는다.
+ */
+async function pull(id: string): Promise<boolean | 'conflict'> {
   if (!supabase) return false;
   await meta.ready();
   await Promise.all(SYNCED_KEYS.map((key) => stores.get(key)?.ready()));
@@ -233,6 +296,8 @@ async function pull(id: string): Promise<boolean> {
   const remote = new Map(data.map((row) => [row.key as string, row as { value: unknown; updated_at: string }]));
 
   const toPush: SyncedKey[] = [];
+  /** 받을 때 본 서버 시각 (줄이 없었으면 null). 올릴 때 서버가 그대로인지 이것으로 확인한다. */
+  const seen = new Map<SyncedKey, string | null>(SYNCED_KEYS.map((key) => [key, remote.get(key)?.updated_at ?? null]));
   let changedLocal = false;
   try {
     for (const key of SYNCED_KEYS) {
@@ -270,8 +335,9 @@ async function pull(id: string): Promise<boolean> {
         toPush.push(key);
       }
     }
-    const pushed = await push(id, toPush);
+    const pushed = await push(id, toPush, seen);
     if (userId !== id) return false;
+    if (pushed === 'conflict') return pushed;
     await meta.set((m) => ({ ...m, lastSyncAt: new Date().toISOString() }));
     return pushed;
   } finally {
@@ -291,6 +357,7 @@ export function syncNow(): Promise<boolean> {
   }
   running = (async () => {
     let ok = false;
+    let conflicts = 0;
     do {
       again = false;
       const id = userId;
@@ -298,10 +365,18 @@ export function syncNow(): Promise<boolean> {
         ok = false;
         break;
       }
-      ok = await pull(id).catch((err) => {
+      const result = await pull(id).catch((err) => {
         console.warn('동기화 실패', err);
         return false;
       });
+      if (result === 'conflict') {
+        // 다른 기기가 먼저 올렸다: 그 값을 받아 다시 합친 뒤 올린다. 계속 겹치면 다음 기회에 한다.
+        ok = false;
+        conflicts += 1;
+        if (conflicts <= MAX_CONFLICT_RETRIES) again = true;
+      } else {
+        ok = result;
+      }
     } while (again);
     return ok;
   })().finally(() => {

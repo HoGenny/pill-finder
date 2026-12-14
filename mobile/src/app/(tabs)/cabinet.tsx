@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
-import { applyDosage, DosageSheet } from '@/components/med-editor';
+import { applyDosage, DosageSheet, MedEditor } from '@/components/med-editor';
 import { EnableNotificationsButton, useNotificationsOff } from '@/components/notifications-off';
 import { PillImage } from '@/components/pill-image';
 import { TabScreen } from '@/components/tab-screen';
@@ -14,11 +14,31 @@ import { useToday } from '@/components/today-card';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { describeDosage } from '@/lib/bag-parser';
-import { cabinet, groupTitle, removeGroup, shortName, updateGroupMeds, useCabinet, type MedGroup } from '@/lib/cabinet';
+import {
+  cabinet,
+  groupDays,
+  groupTitle,
+  removeGroup,
+  shortName,
+  updateGroupMeds,
+  useCabinet,
+  type Med,
+  type MedGroup,
+} from '@/lib/cabinet';
 import { checkAlcohol } from '@/lib/easy';
 import { enableNotifications, rescheduleAll } from '@/lib/notifications';
 import { isRecentRecall, recallsFor, useRecalls, wholeRecall } from '@/lib/recalls';
-import { matchReminderToDosage, periodEnded, periodText, removeReminder, useReminders } from '@/lib/reminders';
+import {
+  hasReminder,
+  matchReminderToDosage,
+  periodEnded,
+  periodText,
+  removeReminder,
+  restartReminderPeriod,
+  useReminders,
+  type PeriodQuestion,
+} from '@/lib/reminders';
+import { formatDay } from '@/lib/store';
 
 async function remove(group: MedGroup) {
   await removeGroup(group.id);
@@ -26,37 +46,145 @@ async function remove(group: MedGroup) {
   await rescheduleAll();
 }
 
-function confirmRemove(group: MedGroup) {
-  const title = groupTitle(group);
+/** 확인을 받고 진행한다. 웹에는 버튼을 고르는 알림 창이 없어 브라우저 확인 창을 쓴다. */
+function confirm(title: string, message: string, ok: string, onOk: () => void, cancel = '취소', destructive = false) {
   if (Platform.OS === 'web') {
-    if (window.confirm(`${title}을(를) 내 약통에서 지울까요?`)) remove(group);
+    if (window.confirm(`${title}\n${message}`)) onOk();
     return;
   }
-  Alert.alert('내 약통에서 지울까요?', `${title}의 약 ${group.meds.length}개가 지워져요.`, [
-    { text: '취소', style: 'cancel' },
-    { text: '지우기', style: 'destructive', onPress: () => remove(group) },
+  Alert.alert(title, message, [
+    { text: cancel, style: 'cancel' },
+    { text: ok, style: destructive ? 'destructive' : 'default', onPress: onOk },
   ]);
+}
+
+/** 묶음을 지울지 묻는다. 알림 설정이 있으면 함께 지워진다고 알린다. */
+function confirmRemove(group: MedGroup, onRemoved?: () => void) {
+  const count = group.meds.length;
+  const title =
+    group.source === 'bag' ? '이 약봉투를 지울까요?' : count > 1 ? '이 약들을 지울까요?' : '이 약을 지울까요?';
+  const message = hasReminder(group.id) ? `약 ${count}개와 복약 알림이 함께 지워져요.` : `약 ${count}개가 지워져요.`;
+  confirm(
+    title,
+    message,
+    '지우기',
+    () => {
+      onRemoved?.();
+      remove(group).catch((error) => console.warn('묶음 지우기 실패', error));
+    },
+    '취소',
+    true,
+  );
+}
+
+/** 묶음에서 가장 많이 먹는 약의 하루 횟수 (알림의 켜는 때를 정하는 값) */
+const maxPerDay = (group: MedGroup) => Math.max(0, ...group.meds.map((m) => m.perDay ?? 0));
+const firstTiming = (group: MedGroup) => group.meds.find((m) => m.timing)?.timing;
+
+/** 약 하나를 고치거나 뺀 뒤, 묶음 전체로 보아 알림에 쓰는 값(하루 횟수·때·며칠 치)이 바뀐 것만 고른다. */
+function dosageChange(before: MedGroup, after: MedGroup) {
+  const changed: { perDay?: number; timing?: string; days?: number } = {};
+  if (maxPerDay(after) !== maxPerDay(before) && maxPerDay(after) > 0) changed.perDay = maxPerDay(after);
+  const timing = firstTiming(after);
+  if (timing && timing !== firstTiming(before)) changed.timing = timing;
+  const days = groupDays(after);
+  if (days && days !== groupDays(before)) changed.days = days;
+  return changed;
+}
+
+/** 며칠 치를 바꾼 뒤 알림 기간을 오늘부터 다시 셀지 묻는다. 고르지 않으면 지금 기간 그대로다. */
+function askPeriod(groupId: string, question: PeriodQuestion) {
+  const restart = () =>
+    restartReminderPeriod(groupId, question.days)
+      .then(rescheduleAll)
+      .catch((error) => console.warn('알림 기간 바꾸기 실패', error));
+  if (question.kind === 'ongoing') {
+    confirm(
+      '알림 기간도 바꿀까요?',
+      `지금은 '계속 먹어요'로 알리고 있어요. 오늘부터 ${question.days}일 동안만 알릴까요?`,
+      `오늘부터 ${question.days}일`,
+      restart,
+      '계속 알리기',
+    );
+  } else {
+    confirm(
+      '알림 기간이 이미 지났어요',
+      `처음 알림을 시작한 날부터 ${question.days}일이면 ${formatDay(question.end)}에 끝나요. 오늘부터 ${question.days}일 동안 알릴까요?`,
+      `오늘부터 ${question.days}일`,
+      restart,
+      '그대로 두기',
+    );
+  }
+}
+
+/** 약을 바꾼 뒤 알림을 맞추고 다시 예약한다. 기간을 다시 정할지 물어야 하면 묻는다. */
+async function syncReminder(groupId: string, changed: { perDay?: number; timing?: string; days?: number }) {
+  const updated = cabinet.get().find((g) => g.id === groupId);
+  const question = updated ? await matchReminderToDosage(updated, changed) : null;
+  await rescheduleAll();
+  if (question) askPeriod(groupId, question);
 }
 
 function Group({ group }: { group: MedGroup }) {
   const theme = useTheme();
   const { recalls } = useRecalls();
   const [bulk, setBulk] = useState(false);
+  // 고치는 중인 약 (약 하나의 이름·먹는 법을 고치거나 뺀다)
+  const [editing, setEditing] = useState<Med | null>(null);
+
+  const saveMed = async (edited: Med) => {
+    setEditing(null);
+    const before = cabinet.get().find((g) => g.id === group.id);
+    if (!before) return;
+    await updateGroupMeds(group.id, (meds) => meds.map((m) => (m.id === edited.id ? { ...edited, id: m.id } : m)));
+    const after = cabinet.get().find((g) => g.id === group.id);
+    if (after) await syncReminder(group.id, dosageChange(before, after));
+  };
+
+  const removeMed = (med: Med) => {
+    // 마지막 하나를 빼면 묶음이 비므로 묶음을 지울지 묻는다.
+    if (group.meds.length <= 1) {
+      confirmRemove(group, () => setEditing(null));
+      return;
+    }
+    confirm(
+      '이 약을 뺄까요?',
+      `${shortName(med.name)}만 빠지고 나머지 약은 그대로예요.`,
+      '빼기',
+      () => {
+        setEditing(null);
+        const before = cabinet.get().find((g) => g.id === group.id);
+        if (!before) return;
+        updateGroupMeds(group.id, (meds) => meds.filter((m) => m.id !== med.id))
+          .then(() => {
+            const after = cabinet.get().find((g) => g.id === group.id);
+            return after ? syncReminder(group.id, dosageChange(before, after)) : undefined;
+          })
+          .catch((error) => console.warn('약 빼기 실패', error));
+      },
+      '취소',
+      true,
+    );
+  };
+
   return (
     <View style={styles.group}>
       <View style={styles.groupHeader}>
         <ThemedText themeColor="textSecondary" style={styles.groupTitle}>
           {groupTitle(group)}
         </ThemedText>
-        {group.meds.length >= 2 && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${groupTitle(group)} 먹는 법 한 번에 정하기`}
-            onPress={() => setBulk(true)}
-            hitSlop={10}>
-            <ThemedText style={[styles.groupAction, { color: theme.accent }]}>먹는 법</ThemedText>
-          </Pressable>
-        )}
+        {/* 약이 하나여도 먹는 법(하루 횟수·때·며칠 치)을 고칠 수 있게 늘 보인다. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            group.meds.length > 1
+              ? `${groupTitle(group)} 먹는 법 한 번에 정하기`
+              : `${groupTitle(group)} 먹는 법 정하기`
+          }
+          onPress={() => setBulk(true)}
+          hitSlop={10}>
+          <ThemedText style={[styles.groupAction, { color: theme.accent }]}>먹는 법</ThemedText>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${groupTitle(group)} 지우기`}
@@ -77,8 +205,18 @@ function Group({ group }: { group: MedGroup }) {
             <Pressable
               key={med.id}
               accessibilityRole="button"
-              disabled={!pill}
-              onPress={() => pill && router.push({ pathname: '/pill/[id]', params: { id: pill.id } })}
+              accessibilityHint={
+                pill ? '길게 누르면 약 정보를 고치거나 뺄 수 있어요' : '약 정보를 고치거나 뺄 수 있어요'
+              }
+              accessibilityActions={[{ name: 'edit', label: '약 정보 고치기' }]}
+              onAccessibilityAction={(e) => {
+                if (e.nativeEvent.actionName === 'edit') setEditing(med);
+              }}
+              // 약 정보와 이어진 약은 눌러서 상세로, 길게 눌러 고친다. 이어지지 않은 약은 눌러서 바로 고친다.
+              onPress={() =>
+                pill ? router.push({ pathname: '/pill/[id]', params: { id: pill.id } }) : setEditing(med)
+              }
+              onLongPress={() => setEditing(med)}
               style={({ pressed }) => [
                 styles.row,
                 i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border },
@@ -126,10 +264,17 @@ function Group({ group }: { group: MedGroup }) {
         onApply={async (patch) => {
           setBulk(false);
           await updateGroupMeds(group.id, (meds) => meds.map((med) => applyDosage(med, patch)));
-          const updated = cabinet.get().find((g) => g.id === group.id);
-          if (updated) await matchReminderToDosage(updated, patch);
-          await rescheduleAll();
+          await syncReminder(group.id, patch);
         }}
+      />
+      <MedEditor
+        visible={editing !== null}
+        med={editing}
+        onClose={() => setEditing(null)}
+        onSave={(med) => {
+          saveMed(med).catch((error) => console.warn('약 고치기 실패', error));
+        }}
+        onDelete={editing ? () => removeMed(editing) : undefined}
       />
     </View>
   );
@@ -223,7 +368,10 @@ export default function CabinetScreen() {
           accessibilityRole="button"
           accessibilityLabel="약 추가"
           onPress={() => router.push('/bag')}
-          style={({ pressed }) => [styles.addButton, { backgroundColor: theme.accent, opacity: pressed ? 0.8 : 1 }]}>
+          style={({ pressed }) => [
+            styles.addButton,
+            { backgroundColor: theme.accentFill, opacity: pressed ? 0.8 : 1 },
+          ]}>
           <ThemedText style={[styles.plus, { color: theme.onAccent }]}>+</ThemedText>
         </Pressable>
       }>
@@ -344,8 +492,10 @@ const styles = StyleSheet.create({
   group: {
     gap: 8,
   },
+  // 글자를 키우면 문구가 두 줄이 되어도 넘치지 않게 높이를 고정하지 않아요 (기본 크기에서는 56 그대로)
   checkButton: {
-    height: 56,
+    minHeight: 56,
+    paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 20,
     flexDirection: 'row',
@@ -359,8 +509,6 @@ const styles = StyleSheet.create({
   },
   // 제목·부제 두 줄이 쌓이는 배너: 글자를 키워도 잘리지 않게 높이를 고정하지 않아요
   checkButtonTall: {
-    height: undefined,
-    minHeight: 56,
     paddingVertical: 10,
   },
   checkText: {

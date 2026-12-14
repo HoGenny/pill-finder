@@ -191,8 +191,9 @@ const styles = StyleSheet.create({
     fontWeight: 700,
   },
   checkButton: {
-    height: 56,
+    minHeight: 56,
     paddingHorizontal: 16,
+    paddingVertical: 12,
     borderRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',

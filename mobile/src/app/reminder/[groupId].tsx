@@ -40,7 +40,10 @@ export default function ReminderScreen() {
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let alive = true;
-    cabinet.ready().then(() => alive && setLoaded(true));
+    cabinet
+      .ready()
+      .catch((error) => console.warn('내 약통을 읽지 못했어요', error))
+      .then(() => alive && setLoaded(true));
     return () => {
       alive = false;
     };

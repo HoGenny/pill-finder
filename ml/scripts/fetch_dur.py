@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import importlib.util
 import json
 import re
@@ -205,7 +206,8 @@ def build() -> None:
     groups: list[str] = []
     dur_group: dict[int, int] = {}
     for e in efcy:
-        g = e.get("SERS_NAME") or e.get("EFFECT_CODE") or ""
+        # 원본 이름 끝에 공백이 붙은 것이 있다 ("CCB:Dihydro pyridines ").
+        g = (e.get("SERS_NAME") or e.get("EFFECT_CODE") or "").strip()
         if g not in groups:
             groups.append(g)
         dur_group[dur_index[(e["INGR_CODE"], e["MIX_INGR"] or "")]] = groups.index(g)
@@ -233,8 +235,12 @@ def build() -> None:
             reasons.append(reason)
         pairs.add((min(a, b), max(a, b), reasons.index(reason)))
 
+    # 데이터 기준일: 원본을 받은 날 (세 원본 중 가장 먼저 받은 날). 앱은 "식약처 DUR 정보 기준 · 날짜"로 보여 준다.
+    fetched = min(dt.date.fromtimestamp((DATA / f"{name}_raw.json").stat().st_mtime) for name in SOURCES)
+
     app = {
         "source": "식품의약품안전처 DUR 성분정보·의약품 제품 허가정보",
+        "date": fetched.isoformat(),
         "ingredients": ingr_names,
         "dur": [[defs[k]["name"], dur_group.get(i, -1)] for i, k in enumerate(dur_keys)],
         "groups": groups,

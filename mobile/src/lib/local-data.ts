@@ -9,8 +9,9 @@ import { stores } from '@/lib/store';
 import { waitForSync } from '@/lib/sync';
 
 /**
- * 이 기기에 저장된 내 데이터. 첫 실행 소개를 봤는지(onboarding.v1)는 남겨서 지운 뒤에도 바로 앱을 쓸 수 있게 한다.
- * - cabinet.v1 내 약통, reminders.v1 복약 알림·먹은 기록, history.v1 지난 알림
+ * 이 기기에 저장된 내 데이터. 첫 실행 소개를 봤는지(onboarding.v1)와 알림에 약 이름을 보일지(reminder-prefs.v1)는
+ * 남겨서 지운 뒤에도 같은 설정으로 바로 앱을 쓸 수 있게 한다.
+ * - cabinet.v1 내 약통, reminders.v1 복약 알림·먹은 기록, history.v1 최근 기록
  * - recalls.v1 회수 정보와 이미 알린 기록 (다음에 다시 받는다)
  * - sync.meta.v1, auth.profile.v1 계정 동기화 기록과 닉네임
  */
@@ -28,7 +29,8 @@ export async function clearLocalData() {
   await waitForSync();
 
   await Promise.all(LOCAL_KEYS.map((key) => stores.get(key)?.reset()));
-  await AsyncStorage.multiRemove(LOCAL_KEYS); // 아직 한 번도 읽지 않은 저장소까지
+  // 아직 한 번도 읽지 않은 저장소와, 깨진 값을 옆에 남겨 둔 사본('<key>.corrupt')까지
+  await AsyncStorage.multiRemove([...LOCAL_KEYS, ...LOCAL_KEYS.map((key) => `${key}.corrupt`)]);
 
   if (Platform.OS !== 'web') {
     // 비운 설정대로 예약을 맞춰 복약 알림을 모두 지운다. 직접 지우지 않고 예약 순서(rescheduleAll)에 줄을 서서,

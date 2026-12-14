@@ -70,6 +70,21 @@ const store = createStore<State>('reminders.v1', { reminders: [], taken: {} });
 export const reminderStore = store;
 export const useReminders = store.use;
 
+/** 이 기기에서만 쓰는 알림 설정. 계정에 올리지 않는다 (기기마다 잠금 화면 사정이 다르다). */
+type ReminderPrefs = {
+  /** 알림 본문에 약 이름을 보인다. 끄면 "약 2개 · 식후 30분"처럼 보낸다. */
+  showMedNames: boolean;
+};
+
+const prefsStore = createStore<ReminderPrefs>('reminder-prefs.v1', { showMedNames: true });
+export const reminderPrefs = prefsStore;
+export const useReminderPrefs = prefsStore.use;
+
+/** 알림에 약 이름 보이기. 바꾼 뒤 rescheduleAll로 예약한 알림 문구도 바꾼다. */
+export function setShowMedNames(showMedNames: boolean) {
+  return prefsStore.set((p) => ({ ...p, showMedNames }));
+}
+
 /**
  * 하루 횟수에 맞춰 켤 때: 1번 아침, 2번 아침·저녁, 3번 아침·점심·저녁, 4번 자기 전까지.
  * 하루 1번 먹는 취침 전 약은 자기 전에 켠다.
@@ -115,19 +130,28 @@ export async function saveReminder(reminder: Reminder) {
   await logEvent('reminder', isNew ? '복약 알림을 만들었어요' : '복약 알림을 바꿨어요');
 }
 
+/** 먹는 법을 바꾼 뒤 알림 기간을 사용자에게 물어볼 일. */
+export type PeriodQuestion =
+  /** 계속 먹어요로 알리는 중인데 며칠 치를 새로 적었다 (계속 먹어요는 그대로 두었다) */
+  | { kind: 'ongoing'; days: number }
+  /** 새 며칠 치로 세면 기간이 이미 끝났다 */
+  | { kind: 'ended'; days: number; end: string };
+
 /**
  * 묶음의 먹는 법을 한 번에 바꾼 뒤 알림도 맞춘다. 바꾼 항목만 반영하고, 사용자가 바꿔 둔 시각은 그대로 둔다.
  * - 하루 횟수 → 켜는 때 (1번 아침, 2번 아침·저녁 …)
  * - 언제 → 복용 기준
- * - 며칠 치 → 기간
+ * - 며칠 치 → 기간. 다만 "계속 먹어요"는 묻지 않고 끄지 않는다.
+ * 며칠 치를 바꿔서 기간을 다시 정할지 물어봐야 하면 그 내용을 돌려준다 (restartReminderPeriod로 바꾼다).
  */
 export async function matchReminderToDosage(
   group: MedGroup,
   changed: { perDay?: number; timing?: string; days?: number },
-) {
+  today = dayKey(new Date()),
+): Promise<PeriodQuestion | null> {
   await store.ready();
   const reminder = store.get().reminders.find((r) => r.groupId === group.id);
-  if (!reminder) return;
+  if (!reminder) return null;
   const next = { ...reminder };
   if (changed.timing) next.basis = changed.timing;
   // 취침 전으로(또는 취침 전에서) 바뀌면 하루 1번 약은 켜는 때도 바뀐다.
@@ -137,13 +161,29 @@ export async function matchReminderToDosage(
     const on = slotsFor(perDay, next.basis);
     next.slots = reminder.slots.map((slot) => ({ ...slot, on: on.includes(slot.key) }));
   }
+  let question: PeriodQuestion | null = null;
   if (changed.days !== undefined) {
+    // 계속 먹어요여도 days는 바꿔 둔다 (예전 버전 앱은 이 값만 본다).
     next.days = groupDays(group) ?? reminder.days;
-    // 며칠 치를 새로 적었으면 끝나는 날이 있는 기간으로 바꾼다.
-    delete next.ongoing;
+    if (next.ongoing) question = { kind: 'ongoing', days: next.days };
+    else if (periodEnded(next, today)) question = { kind: 'ended', days: next.days, end: endDay(next)! };
   }
   if (JSON.stringify(next) !== JSON.stringify(reminder)) await saveReminder(next);
+  return question;
 }
+
+/** 알림 기간을 오늘부터 days일로 다시 정한다 ("계속 먹어요"는 끈다). */
+export async function restartReminderPeriod(groupId: string, days: number, today = dayKey(new Date())) {
+  await store.ready();
+  const reminder = store.get().reminders.find((r) => r.groupId === groupId);
+  if (!reminder) return;
+  const next: Reminder = { ...reminder, startDate: today, days };
+  delete next.ongoing;
+  await saveReminder(next);
+}
+
+/** 묶음에 복약 알림 설정이 있는지 */
+export const hasReminder = (groupId: string) => store.get().reminders.some((r) => r.groupId === groupId);
 
 export function removeReminder(groupId: string) {
   return store.set((s) => ({ ...s, reminders: s.reminders.filter((r) => r.groupId !== groupId) }));
@@ -183,8 +223,10 @@ export function hasLiveReminder(state: State, groups: { id: string }[], today: s
 
 const takenKey = (groupId: string, slot: SlotKey) => `${groupId}:${slot}`;
 
-/** 오늘(또는 그날) 먹을 때 하나. 같은 때의 여러 묶음을 하나로 모은다. */
+/** 오늘(또는 그날) 먹을 때 하나. 같은 때·같은 시각의 여러 묶음을 하나로 모은다. */
 export type DoseSlot = {
+  /** 화면 key로 쓰는 값 ("morning-0830") */
+  id: string;
   key: SlotKey;
   label: string;
   time: string;
@@ -192,29 +234,50 @@ export type DoseSlot = {
   done: boolean;
 };
 
-/** 그날 먹을 때들. 약통에서 지운 묶음의 알림은 뺀다. */
+/**
+ * 그날 먹을 때들. 약통에서 지운 묶음의 알림은 뺀다.
+ * 같은 때라도 묶음마다 시각이 다르면(공복 약 아침 06:30, 식후 약 아침 08:30) 칸을 나눈다.
+ * 한 칸에 모으면 06:30에 먹었다고 누를 때 08:30 약까지 먹은 것으로 표시되고 그 알림이 빠진다.
+ */
 export function dosesOn(state: State, day: string, groups: { id: string }[]): DoseSlot[] {
   const ids = new Set(groups.map((g) => g.id));
   const taken = new Set(state.taken[day] ?? []);
-  const bySlot = new Map<SlotKey, DoseSlot>();
+  const byTime = new Map<string, DoseSlot>();
   for (const reminder of state.reminders) {
     if (!ids.has(reminder.groupId) || !isActiveOn(reminder, day)) continue;
     for (const slot of reminder.slots) {
       if (!slot.on) continue;
-      const dose = bySlot.get(slot.key) ?? {
+      const id = `${slot.key}-${slot.time.replace(':', '')}`;
+      const dose = byTime.get(id) ?? {
+        id,
         key: slot.key,
         label: slotLabel(slot.key),
         time: slot.time,
         groupIds: [],
         done: true,
       };
-      dose.groupIds.push(reminder.groupId);
-      if (orderOf(slot.key, slot.time) < orderOf(dose.key, dose.time)) dose.time = slot.time;
+      if (!dose.groupIds.includes(reminder.groupId)) dose.groupIds.push(reminder.groupId);
       dose.done &&= taken.has(takenKey(reminder.groupId, slot.key));
-      bySlot.set(slot.key, dose);
+      byTime.set(id, dose);
     }
   }
-  return [...bySlot.values()].sort((a, b) => orderOf(a.key, a.time).localeCompare(orderOf(b.key, b.time)));
+  return [...byTime.values()].sort((a, b) => orderOf(a.key, a.time).localeCompare(orderOf(b.key, b.time)));
+}
+
+/**
+ * "○○ 약 먹었어요" 버튼이 가리킬 때: 시각이 이미 된 것 중 아직 안 먹은 가장 늦은 때.
+ * 그런 때가 없으면(아직 첫 때 전) 다음에 올 안 먹은 때. 그보다 이른, 놓친 때는 칸을 눌러 표시한다.
+ */
+export function currentDose(doses: DoseSlot[], day: string, now: Date): DoseSlot | undefined {
+  const undone = doses.filter((d) => !d.done);
+  const due = undone.filter((d) => doseTime(day, d.key, d.time) <= now);
+  return due.at(-1) ?? undone[0];
+}
+
+/** 아직 오지 않은 가장 가까운 때의 시각 (ms). 그때 화면을 다시 그려 버튼 대상을 바꾼다. */
+export function nextDoseAt(doses: DoseSlot[], day: string, now: Date): number | null {
+  const times = doses.map((d) => doseTime(day, d.key, d.time).getTime()).filter((t) => t > now.getTime());
+  return times.length > 0 ? Math.min(...times) : null;
 }
 
 /**
@@ -277,10 +340,19 @@ const later = (a: string, b: string) => (a > b ? a : b);
 
 /**
  * 앞으로 울릴 알림 목록. 같은 시각에 울릴 여러 묶음은 알림 하나로 합치고, 이미 먹었다고 표시한 때는 뺀다.
+ * showMedNames를 끄면 잠금 화면에 약 이름이 보이지 않게 본문에 약 수만 넣는다.
  * iOS는 예약 알림을 64개까지만 두므로 가까운 것부터 limit개만 돌려준다. 다시 묻기는 가까운 이틀치만 잡아
  * 원래 알림이 더 멀리까지 닿게 하고, 그래도 잘리면 마지막 알림 조금 뒤에 앱을 열어 달라는 알림을 하나 더 넣는다.
  */
-export function planNotifications(state: State, groups: MedGroup[], now: Date, limit = 60): PlannedNotification[] {
+export function planNotifications(
+  state: State,
+  groups: MedGroup[],
+  now: Date,
+  limit = 60,
+  { showMedNames = true }: { showMedNames?: boolean } = {},
+): PlannedNotification[] {
+  /** 알림 본문의 약 부분: 약 이름, 또는 이름을 숨기면 "약 N개" */
+  const medsText = (meds: MedGroup['meds']) => (showMedNames ? groupSummary(meds) : `약 ${meds.length}개`);
   const byId = new Map<string, PlannedNotification>();
   const followUpUntil = now.getTime() + FOLLOW_UP_HOURS * 3_600_000;
   // 어젯밤 몫의 새벽 자기 전 약이 아직 남았을 수 있어 하루 전부터 본다.
@@ -322,7 +394,7 @@ export function planNotifications(state: State, groups: MedGroup[], now: Date, l
             id: t.id,
             at: t.at,
             title: t.followUp ? `${label} 약 드셨나요?` : `${label} 약 먹을 시간이에요`,
-            body: `${groupSummary(group.meds)} · ${reminder.basis}`,
+            body: `${medsText(group.meds)} · ${reminder.basis}`,
             sound: reminder.sound,
             dose: { day, slot: slot.key, groupIds: [reminder.groupId], followUp: t.followUp },
           });
@@ -335,7 +407,7 @@ export function planNotifications(state: State, groups: MedGroup[], now: Date, l
     .map((n) => {
       if (n.dose!.groupIds.length < 2) return n;
       const meds = groups.filter((g) => n.dose!.groupIds.includes(g.id)).flatMap((g) => g.meds);
-      return { ...n, body: `${groupSummary(meds)}` };
+      return { ...n, body: medsText(meds) };
     })
     .sort((a, b) => a.at.getTime() - b.at.getTime());
   const planned = all.slice(0, limit);

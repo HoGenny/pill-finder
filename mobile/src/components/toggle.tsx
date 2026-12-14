@@ -18,7 +18,7 @@ export function Toggle({ label, value, onChange }: Props) {
       accessibilityState={{ checked: value }}
       onPress={() => onChange(!value)}
       hitSlop={10}
-      style={[styles.track, { backgroundColor: value ? theme.accent : theme.toggleOff }]}>
+      style={[styles.track, { backgroundColor: value ? theme.accentFill : theme.toggleOff }]}>
       <View style={[styles.knob, { left: value ? 21 : 3 }]} />
     </Pressable>
   );

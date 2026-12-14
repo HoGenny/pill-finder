@@ -12,7 +12,7 @@ type Props = Omit<PressableProps, 'children'> & {
 export function Button({ label, variant = 'primary', style, disabled, ...rest }: Props) {
   const theme = useTheme();
   const background =
-    variant === 'primary' ? theme.accent : variant === 'secondary' ? theme.backgroundElement : 'transparent';
+    variant === 'primary' ? theme.accentFill : variant === 'secondary' ? theme.backgroundElement : 'transparent';
   const color = variant === 'primary' ? theme.onAccent : variant === 'secondary' ? theme.text : theme.accent;
 
   return (

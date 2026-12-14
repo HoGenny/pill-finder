@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, usePreventRemove } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,7 +49,9 @@ function Checkbox({ checked }: { checked: boolean }) {
     <View
       style={[
         styles.checkbox,
-        checked ? { backgroundColor: theme.accent, borderColor: theme.accent } : { borderColor: theme.textSecondary },
+        checked
+          ? { backgroundColor: theme.accentFill, borderColor: theme.accentFill }
+          : { borderColor: theme.textSecondary },
       ]}>
       {checked && <ThemedText style={[styles.checkMark, { color: theme.onAccent }]}>✓</ThemedText>}
     </View>
@@ -113,6 +115,23 @@ export default function BagScreen() {
   const checked = rows.filter((r) => r.checked);
   const anyUncertain = rows.some((r) => r.uncertain);
 
+  // 검토 중인 목록이 있으면 뒤로 가기·밀어서 닫기 전에 묻는다. 등록한 뒤에는 묻지 않는다.
+  // 나가기를 고르면 막기를 끄고(leaving) 원래 하려던 뒤로 가기를 다시 한다.
+  const [leaving, setLeaving] = useState(false);
+  const allowLeave = usePreventRemove(phase === 'review' && rows.length > 0 && !saving && !leaving, ({ repeat }) =>
+    Alert.alert('등록하지 않고 나갈까요?', '지금 목록은 지워져요.', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '나가기',
+        style: 'destructive',
+        onPress: () => {
+          setLeaving(true);
+          repeat();
+        },
+      },
+    ]),
+  );
+
   const register = async () => {
     if (savingNow.current || checked.length === 0) return;
     savingNow.current = true;
@@ -134,6 +153,7 @@ export default function BagScreen() {
     }
     // 내 약통으로 돌아간 뒤, 바로 복약 알림을 만들 수 있게 알림 화면을 연다.
     // 화면을 떠나므로 저장 중 표시는 풀지 않는다 (돌아오는 사이 다시 눌리지 않게).
+    allowLeave();
     router.dismissTo('/cabinet');
     router.push({ pathname: '/reminder/[groupId]', params: { groupId: group.id } });
   };

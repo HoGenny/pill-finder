@@ -1,6 +1,6 @@
 import raw from '@/data/easy.json';
 import { findPill } from '@/data/pills';
-import { checkMeds, type CheckedMed, type Finding } from '@/lib/interactions';
+import { checkMeds, ingredientsOf, normalizeIngredient, type CheckedMed, type Finding } from '@/lib/interactions';
 import type { Pill } from '@/lib/types';
 
 /**
@@ -122,6 +122,49 @@ export function conflictsWith(group: GuideGroup, meds: CheckedMed[]): Finding[] 
   const others = meds.filter((m) => m.pillId !== rep.pillId);
   if (others.length === 0) return [];
   return checkMeds([...others, rep]).findings.filter((f) => f.meds.some((m) => m.pillId === rep.pillId));
+}
+
+/**
+ * 이 계열 목록의 복합제(다른 성분이 함께 든 약)마다, 내 약통에 더했을 때 함께 든 성분 때문에 새로 생기는 주의 조합.
+ * 대표 약(conflictsWith, base)에서 이미 나온 조합과 계열 성분 자체가 겹치는 것은 빼서, 같은 경고를 두 번 보여 주지 않는다.
+ * 예: 내 약통의 그밤엔(디펜히드라민) ↔ 졸리민정(아세트아미노펜+디펜히드라민) → 졸리민정에 "디펜히드라민 중복".
+ * 돌려주는 값: 복합제 id → 주의 조합 (없는 약은 빠진다)
+ */
+export function comboConflicts(group: GuideGroup, meds: CheckedMed[], base: Finding[]): Record<string, Finding[]> {
+  const out: Record<string, Finding[]> = {};
+  if (meds.length === 0) return out;
+  const familyKeys = new Set(ingredientsOf(group.representative.id).map(normalizeIngredient));
+  const medKey = (m: CheckedMed) => m.pillId ?? m.name;
+  // 대표 약에서 이미 알려 준 조합: "종류|내 약통 약|효능군 또는 성분"
+  const seen = new Set<string>();
+  for (const f of base) {
+    const mine = f.meds.filter((m) => m.pillId !== group.representative.id).map(medKey);
+    for (const k of mine) {
+      if (f.kind === 'class') seen.add(`class|${k}|${f.group}`);
+      if (f.kind === 'taboo') seen.add(`taboo|${k}|${[...f.ingredients].sort().join('+')}`);
+    }
+  }
+  for (const pill of group.products) {
+    if (!(pill.id in group.combos)) continue;
+    const others = meds.filter((m) => m.pillId !== pill.id);
+    if (others.length === 0) continue;
+    const found: Finding[] = [];
+    for (const f of checkMeds([...others, { pillId: pill.id, name: pill.name }]).findings) {
+      if (!f.meds.some((m) => m.pillId === pill.id)) continue;
+      const mine = f.meds.filter((m) => m.pillId !== pill.id).map(medKey);
+      if (f.kind === 'duplicate') {
+        // 계열 성분(예: 아세트아미노펜)이 겹치는 것은 계열 카드에서 이미 알려 준다.
+        const extra = f.ingredients.filter((name) => !familyKeys.has(normalizeIngredient(name)));
+        if (extra.length > 0) found.push({ ...f, ingredients: extra });
+      } else if (f.kind === 'class') {
+        if (!mine.every((k) => seen.has(`class|${k}|${f.group}`))) found.push(f);
+      } else if (!mine.every((k) => seen.has(`taboo|${k}|${[...f.ingredients].sort().join('+')}`))) {
+        found.push(f);
+      }
+    }
+    if (found.length > 0) out[pill.id] = found;
+  }
+  return out;
 }
 
 /** 두 계열을 함께 먹으면 생기는 주의 조합 (예: 소염진통제 두 가지 → 효능군 중복) */

@@ -11,7 +11,8 @@ import { MaxContentWidth } from '@/constants/theme';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { cabinet, groupDays, groupTitle, shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
-import { checkMeds, DUR_SOURCE, josa, type CheckedMed, type Finding } from '@/lib/interactions';
+import { checkMeds, DUR_SOURCE, DUR_UPDATED, josa, type CheckedMed, type Finding } from '@/lib/interactions';
+import { periodEnded, reminderStore, useReminders, type Reminder } from '@/lib/reminders';
 import { addDays, dayKey } from '@/lib/store';
 
 /** current: 아직 먹는 기간인 묶음에 든 약 (일수를 모르는 묶음도 먹는 중으로 본다) */
@@ -19,8 +20,13 @@ type CabinetMed = CheckedMed & { from: string; current: boolean };
 
 const medKey = (med: CheckedMed) => med.pillId ?? med.name;
 
-/** 묶음의 복용 기간이 아직 남았는지. 등록한 날부터 일수만큼 먹는 것으로 본다. 일수를 모르면 먹는 중으로 본다. */
-function isCurrent(group: MedGroup, today: string): boolean {
+/**
+ * 묶음의 복용 기간이 아직 남았는지. 등록한 날부터 일수만큼 먹는 것으로 본다. 일수를 모르면 먹는 중으로 본다.
+ * 복약 알림이 있으면 알림 기간도 본다: "계속 먹어요"나 "오늘부터 다시 시작", 기간 늘리기는 알림에만 저장되기 때문이다.
+ * 둘 중 하나라도 아직 먹는 기간이면 먹는 중으로 본다 (빠뜨리는 것보다 하나 더 넣는 편이 낫다. 빼기는 한 번에 된다).
+ */
+function isCurrent(group: MedGroup, today: string, reminder?: Reminder): boolean {
+  if (reminder && !periodEnded(reminder, today)) return true;
   const days = groupDays(group);
   if (!days) return true;
   const start = new Date(group.createdAt);
@@ -32,11 +38,15 @@ function isCurrent(group: MedGroup, today: string): boolean {
  * 내 약통의 약을 한 번씩만 (같은 약이 여러 묶음에 있어도 하나로, 최근 묶음 기준).
  * 같은 약이 먹는 중인 묶음에 하나라도 있으면 먹는 중으로 본다.
  */
-function cabinetMeds(groups: MedGroup[]): CabinetMed[] {
+function cabinetMeds(groups: MedGroup[], reminders: Reminder[]): CabinetMed[] {
   const today = dayKey(new Date());
   const byKey = new Map<string, CabinetMed>();
   for (const group of groups) {
-    const current = isCurrent(group, today);
+    const current = isCurrent(
+      group,
+      today,
+      reminders.find((r) => r.groupId === group.id),
+    );
     for (const med of group.meds) {
       const key = medKey(med);
       const seen = byKey.get(key);
@@ -47,25 +57,30 @@ function cabinetMeds(groups: MedGroup[]): CabinetMed[] {
   return [...byKey.values()];
 }
 
-/** 내 약통을 기기 저장소에서 다 읽어 왔는지. 한 번 읽으면 앱을 끌 때까지 그대로다. */
+/** 내 약통과 복약 알림을 기기 저장소에서 다 읽어 왔는지. 한 번 읽으면 앱을 끌 때까지 그대로다. */
 let cabinetLoaded = false;
 
 export default function InteractionScreen() {
   const { pillId } = useLocalSearchParams<{ pillId?: string }>();
   const groups = useCabinet();
+  const { reminders } = useReminders();
   const [loaded, setLoaded] = useState(cabinetLoaded);
   useEffect(() => {
     if (loaded) return;
     let alive = true;
-    cabinet.ready().then(() => {
-      cabinetLoaded = true;
-      if (alive) setLoaded(true);
-    });
+    // 알림도 다 읽어야 "계속 먹어요"로 바꾼 약을 먹는 중으로 본다.
+    // 저장소를 읽지 못해도 화면은 연다 (그때는 고른 약 없이 시작한다).
+    Promise.all([cabinet.ready(), reminderStore.ready()])
+      .catch((error) => console.warn('내 약통을 읽지 못했어요', error))
+      .then(() => {
+        cabinetLoaded = true;
+        if (alive) setLoaded(true);
+      });
     return () => {
       alive = false;
     };
   }, [loaded]);
-  const mine = cabinetMeds(groups);
+  const mine = cabinetMeds(groups, reminders);
   // 내 약통을 다 읽어 온 뒤에 한 번만 목록을 채운다. 그 뒤 내 약통이 바뀌어도(동기화 등) 사용자가 고른 목록은 그대로 둔다.
   if (!loaded) return null;
   // 먹는 중인 약만 처음부터 넣는다. 복용 기간이 지난 약은 "지난 약 더하기"로 넣을 수 있다.
@@ -227,7 +242,7 @@ function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] 
                     : '확인된 병용금기 조합이 없어요'}
                 </ThemedText>
                 <ThemedText themeColor="textSecondary" style={styles.small}>
-                  {DUR_SOURCE}
+                  {DUR_UPDATED ? `${DUR_SOURCE} · ${DUR_UPDATED}` : DUR_SOURCE}
                 </ThemedText>
               </View>
             )}
@@ -466,7 +481,9 @@ function describe(finding: Finding): Description {
       return {
         tag: '효능군 중복',
         title: '같은 계열의 약이 겹쳐요',
-        body: `${josa(a, '과', '와')} ${josa(b, '은', '는')} 성분은 달라도 둘 다 ${finding.group} 계열이에요. 함께 먹으면 효과와 부작용이 겹칠 수 있어요.`,
+        body: `${josa(a, '과', '와')} ${josa(b, '은', '는')} 성분은 달라도 ${
+          finding.group ? `둘 다 ${finding.group}에 속해요` : '같은 효능군에 속해요'
+        }. 함께 먹으면 효과와 부작용이 겹칠 수 있어요.`,
       };
   }
 }
@@ -539,7 +556,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    height: 36,
+    minHeight: 36,
+    paddingVertical: 6,
     maxWidth: '100%',
     paddingLeft: 12,
     paddingRight: 10,
@@ -591,8 +609,9 @@ const styles = StyleSheet.create({
   },
   tag: {
     alignSelf: 'flex-start',
-    height: 26,
+    minHeight: 26,
     paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 8,
     justifyContent: 'center',
   },
@@ -622,8 +641,9 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   medRow: {
-    height: 44,
+    minHeight: 44,
     paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',

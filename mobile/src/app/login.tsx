@@ -14,7 +14,7 @@ import { useAuth } from '@/lib/auth';
 const BENEFITS: { icon: IconName; title: string; body: string }[] = [
   { icon: 'cabinet', title: '내 약통 백업', body: '기기를 바꾸거나 앱을 다시 설치해도 그대로 가져와요' },
   { icon: 'clock', title: '복약 알림도 함께', body: '알림 시간과 먹은 기록까지 이어서 써요' },
-  { icon: 'shield', title: '로그인 없이도 괜찮아요', body: '찾기·약국·회수 알림은 지금처럼 쓸 수 있어요' },
+  { icon: 'shield', title: '로그인 없이도 괜찮아요', body: '내 약통·복약 알림까지 모두 그대로 써요' },
 ];
 
 export default function LoginScreen() {

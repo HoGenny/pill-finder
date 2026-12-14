@@ -5,9 +5,11 @@ import { Icon, type IconName } from '@/components/icon';
 import { TabScreen } from '@/components/tab-screen';
 import { ThemedText } from '@/components/themed-text';
 import { TodayCard, useToday } from '@/components/today-card';
+import { Toggle } from '@/components/toggle';
 import { useTheme } from '@/hooks/use-theme';
 import { useCabinet } from '@/lib/cabinet';
 import { useHistory, type HistoryItem } from '@/lib/history';
+import { rescheduleAll } from '@/lib/notifications';
 import {
   lotsText,
   RECALL_CHECK_NAME,
@@ -18,6 +20,7 @@ import {
   useRecalls,
   wholeRecall,
 } from '@/lib/recalls';
+import { setShowMedNames, useReminderPrefs } from '@/lib/reminders';
 import { dayKey } from '@/lib/store';
 
 const ICONS: Record<HistoryItem['kind'], IconName> = {
@@ -184,6 +187,31 @@ function RecallCard() {
   );
 }
 
+/** 이 기기의 알림 설정: 잠금 화면 복약 알림에 약 이름을 보일지 (회수 공지 알림은 따로다) */
+function NotificationSettings() {
+  const theme = useTheme();
+  const { showMedNames } = useReminderPrefs();
+  const change = (value: boolean) => {
+    // 이미 예약한 알림 문구도 바꾼다.
+    setShowMedNames(value)
+      .then(rescheduleAll)
+      .catch((error) => console.warn('알림 설정 저장 실패', error));
+  };
+  return (
+    <View style={[styles.card, styles.setting, { backgroundColor: theme.backgroundElement }]}>
+      <View style={styles.text}>
+        <ThemedText style={styles.title}>복약 알림에 약 이름 보이기</ThemedText>
+        <ThemedText themeColor="textSecondary" style={styles.small}>
+          {showMedNames
+            ? '잠금 화면 알림에도 약 이름이 보일 수 있어요'
+            : "약 이름 대신 '약 2개 · 식후 30분'처럼 보여요"}
+        </ThemedText>
+      </View>
+      <Toggle label="복약 알림에 약 이름 보이기" value={showMedNames} onChange={change} />
+    </View>
+  );
+}
+
 export default function AlertsScreen() {
   const theme = useTheme();
   const history = useHistory();
@@ -193,11 +221,12 @@ export default function AlertsScreen() {
 
       <RecallCard />
 
-      <ThemedText style={styles.section}>지난 알림</ThemedText>
+      {/* 받은 알림이 아니라 등록·알림 변경·먹음·회수 공지 같은 기록이라 "최근 기록"이라고 부른다. */}
+      <ThemedText style={styles.section}>최근 기록</ThemedText>
       <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
         {history.length === 0 ? (
           <ThemedText themeColor="textSecondary" style={[styles.small, styles.empty]}>
-            아직 알림이 없어요
+            아직 기록이 없어요
           </ThemedText>
         ) : (
           history.slice(0, 20).map((item, i) => (
@@ -219,6 +248,9 @@ export default function AlertsScreen() {
           ))
         )}
       </View>
+
+      <ThemedText style={styles.section}>알림 설정</ThemedText>
+      <NotificationSettings />
     </TabScreen>
   );
 }
@@ -280,6 +312,13 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
     fontWeight: 700,
+  },
+  setting: {
+    minHeight: 64,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   row: {
     minHeight: 64,

@@ -1,6 +1,14 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
+import {
+  AccessibilityInfo,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type ScrollViewInstance,
+} from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -24,6 +32,7 @@ import { onboarding } from '@/lib/onboarding';
 
 // 처음 실행했을 때 한 번 보여 주는 소개 화면 (디자인 캔버스 Onboarding-1·2·3).
 // 3장이 위쪽 막대와 함께 저절로 넘어가고, 옆으로 밀거나 화면 왼쪽·오른쪽 가장자리를 눌러 넘길 수도 있다.
+// VoiceOver를 켜 두면 저절로 넘기지 않고, 위쪽 막대에서 위아래로 쓸어 장을 넘긴다.
 // 아래에는 로그인 버튼이 계속 붙어 있다.
 const PAGE_MS = 5000;
 // 마지막 장의 안내 상자(위아래 안쪽 여백 24 + 글줄)와 그 위아래 여백(30)이 차지할 자리. 기본 글자 크기에서 72.
@@ -54,12 +63,32 @@ function Bar({ index, page, progress }: { index: number; page: number; progress:
   );
 }
 
+/** VoiceOver(화면 읽기)가 켜져 있는지. 앱을 쓰는 중에 켜고 끄는 것도 따라간다. */
+function useScreenReader(): boolean {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isScreenReaderEnabled()
+      .then((on) => alive && setEnabled(on))
+      .catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', setEnabled);
+    return () => {
+      alive = false;
+      subscription.remove();
+    };
+  }, []);
+  return enabled;
+}
+
 export default function OnboardingScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const auth = useAuth();
   const reduceMotion = useReducedMotion();
+  const screenReader = useScreenReader();
+  // 움직임 줄이기나 VoiceOver를 켜 두면 저절로 넘기지 않는다 (읽는 중에 장이 바뀌지 않게).
+  const autoAdvance = !reduceMotion && !screenReader;
   const scroll = useRef<ScrollViewInstance>(null);
   const [page, setPage] = useState(0);
   // 같은 장을 처음부터 다시 채울 때 올린다 (첫 장에서 왼쪽을 누르면).
@@ -104,9 +133,10 @@ export default function OnboardingScreen() {
     else if (x > (width * 2) / 3 && page < last) goTo(page + 1);
   }
 
-  // 지금 장의 막대를 채우고, 다 차면 다음 장으로. 움직임 줄이기를 켜 두면 저절로 넘기지 않는다.
+  // 지금 장의 막대를 채우고, 다 차면 다음 장으로. 움직임 줄이기·VoiceOver를 켜 두면 저절로 넘기지 않는다.
   useEffect(() => {
-    if (reduceMotion) {
+    if (!autoAdvance) {
+      cancelAnimation(progress);
       progress.value = 1;
       return;
     }
@@ -116,15 +146,22 @@ export default function OnboardingScreen() {
     });
     return () => cancelAnimation(progress);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, round, reduceMotion]);
+  }, [page, round, autoAdvance]);
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top + 12 }]}>
       <View
         style={[styles.bars, styles.inset]}
         accessible
-        accessibilityRole="progressbar"
-        accessibilityLabel={`${PAGES.length}장 중 ${page + 1}장`}>
+        accessibilityRole="adjustable"
+        accessibilityLabel="소개"
+        accessibilityValue={{ text: `${PAGES.length}장 중 ${page + 1}장` }}
+        accessibilityHint="위아래로 쓸어 장을 넘겨요"
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === 'increment' && page < last) goTo(page + 1);
+          else if (e.nativeEvent.actionName === 'decrement' && page > 0) goTo(page - 1);
+        }}>
         {PAGES.map((_, i) => (
           <Bar key={i} index={i} page={page} progress={progress} />
         ))}
@@ -141,6 +178,9 @@ export default function OnboardingScreen() {
           <Pressable
             key={item.title}
             accessible={false}
+            // VoiceOver는 지금 장만 읽는다 (옆 장의 글로 넘어가 화면과 막대가 어긋나지 않게).
+            accessibilityElementsHidden={i !== page}
+            importantForAccessibility={i === page ? 'auto' : 'no-hide-descendants'}
             onPress={(e) => tap(e.nativeEvent.pageX)}
             style={[styles.page, { width }, i === last && styles.lastPage]}>
             <View style={styles.inset}>

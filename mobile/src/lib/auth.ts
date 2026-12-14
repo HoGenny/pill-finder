@@ -1,11 +1,12 @@
-import type { User } from '@supabase/supabase-js';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isAuthRetryableFetchError, type User } from '@supabase/supabase-js';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { useSyncExternalStore } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { TERMS_VERSION } from '@/content/legal';
 import { createStore } from '@/lib/store';
@@ -77,6 +78,41 @@ function providerOf(user: User): Provider {
   return user.app_metadata.provider === 'kakao' ? 'kakao' : 'apple';
 }
 
+/** 애플 로그인이 연결된 계정인지. 카카오로 가입한 뒤 같은 이메일의 애플로도 로그인하면 둘이 한 계정에 이어진다. */
+function hasApple(user: User): boolean {
+  const providers = user.app_metadata.providers;
+  return (
+    user.app_metadata.provider === 'apple' ||
+    (Array.isArray(providers) && providers.includes('apple')) ||
+    (user.identities ?? []).some((identity) => identity.provider === 'apple')
+  );
+}
+
+/** 앱이 직접 만든 오류. 문구를 그대로 보여 줘도 된다. */
+class AuthMessage extends Error {}
+
+/** 인터넷이 없거나 서버에 닿지 못해 실패했는지 */
+function isNetworkFailure(err: unknown): boolean {
+  if (isAuthRetryableFetchError(err)) return err.status === 0;
+  const e = err as { name?: unknown; message?: unknown; code?: unknown; details?: unknown } | null;
+  if (!e || typeof e !== 'object') return false;
+  if (e.name === 'FunctionsFetchError') return true;
+  if (e instanceof TypeError) return /network|fetch/i.test(String(e.message));
+  // PostgREST(supabase.from)는 요청을 보내지 못하면 code가 빈 오류 객체를 돌려준다 (Error가 아니다).
+  return e.code === '' && typeof e.message === 'string' && 'details' in e;
+}
+
+/**
+ * 로그인·가입·계정 삭제가 실패했을 때 보여 줄 문구. 라이브러리의 영어 문구는 보여 주지 않고 기록만 남긴다.
+ * 앱이 직접 만든 한국어 오류(AuthMessage)만 그대로 보여 준다.
+ */
+export function authErrorMessage(err: unknown): string {
+  if (err instanceof AuthMessage) return err.message;
+  console.warn('로그인·계정 처리 오류', err);
+  if (isNetworkFailure(err)) return '인터넷 연결을 확인하고 잠시 뒤 다시 해 주세요.';
+  return '잠시 뒤 다시 해 주세요.';
+}
+
 function nameFrom(user: User): string {
   const meta = user.user_metadata ?? {};
   const name = String(appleName || meta.nickname || meta.name || meta.full_name || meta.preferred_username || '')
@@ -105,44 +141,98 @@ function avatarFrom(user: User): string | null {
  */
 let authEpoch = 0;
 
-async function applyUser(user: User | null) {
-  if (!supabase) return;
+/**
+ * 로그인한 사용자의 프로필을 읽어 상태를 정한다.
+ * 프로필을 읽지 못했고 이 기기에 전에 읽은 프로필도 없어 정하지 못했으면 false를 돌려준다 (인터넷이 돌아오면 다시 읽는다).
+ */
+async function applyUser(user: User | null): Promise<boolean> {
+  if (!supabase) return true;
+  // 이 로그인을 정리하는 중이다 (discardRestoredSignup): 정리를 끊지 않는다.
+  if (user && discardingId === user.id) return true;
   const epoch = ++authEpoch;
   if (!user) {
+    stopRestoreRetry();
     stopSync();
     setState({ status: 'signedOut' });
-    return;
+    return true;
   }
   const { data, error } = await supabase
     .from('profiles')
     .select('nickname, reminder_opt_in')
     .eq('id', user.id)
     .maybeSingle();
-  if (epoch !== authEpoch) return;
+  if (epoch !== authEpoch) return true;
   const provider = providerOf(user);
   let profile: Profile | null;
   if (error) {
     // 인터넷이 없는 등: 이 기기에서 전에 읽은 프로필이 있으면 그것으로 로그인 상태를 보여 준다.
     console.warn('프로필을 읽지 못했어요', error);
-    await profileCache.ready();
-    if (epoch !== authEpoch) return;
+    // 저장소를 읽지 못했으면 저장된 프로필이 없는 것으로 친다.
+    await profileCache.ready().catch(() => {});
+    if (epoch !== authEpoch) return true;
     const cached = profileCache.get();
     if (cached.userId !== user.id || !cached.profile) {
       if (state.status === 'loading') setState({ status: 'signedOut' });
-      return;
+      // 인터넷이 돌아오면 다시 읽는다 (가입을 마쳤는지, 마치지 않은 가입인지 알 수 있게).
+      startRestoreRetry();
+      return false;
     }
     profile = cached.profile;
   } else {
     profile = data ? { nickname: data.nickname, reminderOptIn: data.reminder_opt_in } : null;
     await profileCache.set(() => ({ userId: user.id, profile }));
-    if (epoch !== authEpoch) return;
+    if (epoch !== authEpoch) return true;
   }
+  stopRestoreRetry();
   if (!profile) {
+    if (!signInStarted) {
+      // 이번에 앱을 켠 뒤 로그인한 것이 아니다: 가입 화면에서 앱을 꺼 버려 가입을 마치지 않은 로그인이 남았다.
+      // 가입 화면으로 보내지 않고, 가입 화면을 나갈 때처럼 서버의 로그인 정보를 지우고 로그아웃한다.
+      discardRestoredSignup(user, provider).catch((e) => console.warn('가입하지 않은 로그인을 정리하지 못했어요', e));
+      return true;
+    }
     setState({ status: 'needsSignup', user, provider, suggestedName: nameFrom(user), avatarUrl: avatarFrom(user) });
-    return;
+    return true;
   }
   setState({ status: 'signedIn', user, provider, profile, avatarUrl: avatarFrom(user) });
   startSync(user.id).catch((e) => console.warn('동기화를 시작하지 못했어요', e));
+  return true;
+}
+
+/** 이번에 앱을 켠 뒤 로그인 버튼으로 로그인을 시작했는지. 아니면 가입 화면을 보여 주지 않는다 (discardRestoredSignup). */
+let signInStarted = false;
+/** 가입을 마치지 않은 채 남은 로그인을 정리하는 중이면 그 계정 id */
+let discardingId: string | null = null;
+
+/**
+ * 앱을 켰는데 지난번에 가입을 마치지 않은 로그인이 남아 있다 (가입 화면에서 앱을 꺼 화면을 나갈 때의 정리가 돌지 못했다).
+ * 가입 화면을 나갈 때와 같이 서버에 생긴 로그인 정보를 지우고 이 기기에서 로그아웃한다. 이 기기의 내 약통은 그대로 둔다.
+ * 지우지 못했으면(인터넷 연결 문제 등) 저장된 로그인을 남겨 두고 로그아웃한 것으로만 보여 준다: 다음에 앱을 켤 때 다시 지운다.
+ * 그사이 다른 로그인이나 로그아웃이 있었으면 로그아웃은 하지 않는다.
+ */
+async function discardRestoredSignup(user: User, provider: Provider) {
+  const epoch = ++authEpoch;
+  stopRestoreRetry();
+  // 정리하는 동안 가입 화면으로 가지 않게 불러오는 중으로 둔다.
+  setState({ status: 'loading' });
+  discardingId = user.id;
+  let discarded = false;
+  ownSignOuts += 1;
+  try {
+    // 이 계정과 맞추던 기록이 있으면(가입을 마쳤던 계정이 다른 기기에서 지워졌다) 잊는다. 다른 계정의 기록은 그대로 둔다.
+    await forgetAccount(user.id);
+    discarded = await discardSignup(user, provider);
+  } finally {
+    ownSignOuts -= 1;
+    discardingId = null;
+  }
+  if (epoch !== authEpoch) return;
+  if (discarded) {
+    await signOutHere();
+    if (epoch !== authEpoch) return;
+  }
+  authEpoch += 1;
+  setState({ status: 'signedOut' });
 }
 
 /**
@@ -153,14 +243,18 @@ async function applyUser(user: User | null) {
  */
 async function checkAccountExists() {
   if (!supabase) return;
+  const checked = state;
   const { error } = await supabase.auth.getUser();
   if (!error) return;
   const status = (error as { status?: number }).status;
   const gone = status === 404 || error.code === 'user_not_found';
   if (gone || status === 401 || status === 403) {
     // 계정이 지워졌으면 이 기기의 내 약통은 이 기기 것으로 남긴다 (다음에 만드는 계정과 합칠 수 있게).
-    if (gone) await forgetAccount();
+    // 가입을 마치기 전이었으면 이 계정과 맞춘 적이 없으니, 앞서 맞추던 다른 계정의 기록은 그대로 둔다 (계정 삭제와 같게).
+    if (gone && checked.status === 'signedIn') await forgetAccount();
+    else if (gone && checked.status === 'needsSignup') await forgetAccount(checked.user.id);
     else stopSync();
+    stopRestoreRetry();
     await signOutHere();
     authEpoch += 1;
     setState({ status: 'signedOut' });
@@ -196,12 +290,98 @@ async function onSessionLost(userId: string | null) {
   let lostId = userId;
   if (!lostId) {
     // 앱을 켜면서 저장된 로그인을 되살리지 못한 경우: 마지막으로 로그인을 마친 계정의 것으로 본다.
-    await profileCache.ready();
+    // 저장소를 읽지 못했으면 저장된 프로필이 없는 것으로 친다.
+    await profileCache.ready().catch(() => {});
     const cached = profileCache.get();
     if (cached.profile && cached.userId) lostId = cached.userId;
   }
   if (lostId) await forgetAccount(lostId);
   await applyUser(null);
+}
+
+/**
+ * 인터넷이 없어 저장된 로그인을 확인하지 못한 채 앱을 켰다 (로그인 토큰이 만료돼 새로 받지 못했거나, 프로필을 읽지 못했다).
+ * 앱을 쓰는 동안 잠깐씩 다시 해 보고, 로그인 토큰을 새로 받으면(TOKEN_REFRESHED) 바로 다시 읽는다.
+ */
+let restorePending = false;
+let restoreTimer: ReturnType<typeof setInterval> | null = null;
+let restoring = false;
+const RESTORE_RETRY_MS = 60_000;
+
+function startRestoreRetry() {
+  restorePending = true;
+  restoreTimer ??= setInterval(() => {
+    if (AppState.currentState === 'active') retryRestore();
+  }, RESTORE_RETRY_MS);
+}
+
+function stopRestoreRetry() {
+  restorePending = false;
+  if (restoreTimer) clearInterval(restoreTimer);
+  restoreTimer = null;
+}
+
+/** 저장된 로그인으로 다시 상태를 읽는다. 다 읽었으면 다른 기기에서 계정을 지웠는지도 확인한다. */
+async function restoreWith(user: User) {
+  if (!restorePending) return;
+  const resolved = await applyUser(user);
+  if (resolved && (state.status === 'signedIn' || state.status === 'needsSignup')) await checkAccountExists();
+}
+
+async function retryRestore() {
+  if (!supabase || !restorePending || restoring) return;
+  restoring = true;
+  try {
+    // 만료된 토큰은 여기서 새로 받는다 (실패하면 Supabase가 잠깐 동안은 다시 요청하지 않고 같은 실패를 돌려준다).
+    const { data, error } = await supabase.auth.getSession();
+    if (data.session) await restoreWith(data.session.user);
+    // 저장된 로그인이 없어졌거나 서버가 거절했다: 로그아웃은 SIGNED_OUT을 받아 처리한다 (onSessionLost).
+    else if (!error || !isAuthRetryableFetchError(error)) stopRestoreRetry();
+  } catch (e) {
+    console.warn('저장된 로그인을 다시 불러오지 못했어요', e);
+  } finally {
+    restoring = false;
+  }
+}
+
+/** 기기에 저장된 로그인(Supabase 세션)의 사용자. 인터넷 없이 로그인 상태를 보여 줄 때만 쓴다. */
+async function savedUser(): Promise<User | null> {
+  const key = (supabase?.auth as unknown as { storageKey?: unknown } | undefined)?.storageKey;
+  if (typeof key !== 'string' || !key) return null;
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    const user = raw ? (JSON.parse(raw) as { user?: User | null }).user : null;
+    return user && typeof user.id === 'string' ? user : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 인터넷이 없어 만료된 로그인 토큰을 새로 받지 못했다 (Supabase는 저장된 로그인을 지우지 않고 그대로 둔다).
+ * 이 기기에서 전에 읽은 프로필이 같은 계정의 것이면 로그인 상태를 보여 준다. 동기화는 다시 확인한 뒤에 시작한다.
+ */
+async function showSavedLogin() {
+  // 그사이 로그인·로그아웃 등으로 상태가 정해졌으면 건드리지 않는다.
+  if (state.status !== 'loading') return;
+  startRestoreRetry();
+  const user = await savedUser();
+  // 저장소를 읽지 못했으면 저장된 프로필이 없는 것으로 친다.
+  await profileCache.ready().catch(() => {});
+  if (state.status !== 'loading') return;
+  const cached = profileCache.get();
+  authEpoch += 1;
+  if (user && cached.userId === user.id && cached.profile) {
+    setState({
+      status: 'signedIn',
+      user,
+      provider: providerOf(user),
+      profile: cached.profile,
+      avatarUrl: avatarFrom(user),
+    });
+  } else {
+    setState({ status: 'signedOut' });
+  }
 }
 
 let started = false;
@@ -212,16 +392,30 @@ export function startAuth() {
   started = true;
   supabase.auth
     .getSession()
-    .then(async ({ data }) => {
-      await applyUser(data.session?.user ?? null);
-      if (data.session) await checkAccountExists();
+    .then(async ({ data, error }) => {
+      if (!data.session && error && isAuthRetryableFetchError(error)) {
+        await showSavedLogin();
+        return;
+      }
+      const resolved = await applyUser(data.session?.user ?? null);
+      if (data.session && resolved && (state.status === 'signedIn' || state.status === 'needsSignup')) {
+        await checkAccountExists();
+      }
     })
     .catch((e) => console.warn('저장된 로그인을 불러오지 못했어요', e));
+  AppState.addEventListener('change', (next) => {
+    if (next === 'active') retryRestore();
+  });
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT' && ownSignOuts === 0) {
       // 이 앱이 로그아웃하지 않았는데 끊겼다. 누구의 로그인이었는지는 지금 알아 둔다.
       const lostId = state.status === 'signedIn' || state.status === 'needsSignup' ? state.user.id : null;
       setTimeout(() => onSessionLost(lostId), 0);
+      return;
+    }
+    if (event === 'TOKEN_REFRESHED' && session && restorePending) {
+      // 인터넷이 돌아와 로그인 토큰을 새로 받았다: 앱을 켤 때 확인하지 못한 로그인을 다시 읽는다.
+      setTimeout(() => restoreWith(session.user).catch((e) => console.warn('로그인 상태를 읽지 못했어요', e)), 0);
       return;
     }
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
@@ -247,7 +441,10 @@ export const isAppleAvailable = () =>
 export class Cancelled extends Error {}
 
 export async function signInWithApple() {
-  if (!supabase) throw new Error('로그인 설정이 아직 없어요');
+  if (!supabase) throw new AuthMessage('로그인 설정이 아직 없어요');
+  // 새로 로그인하니 앞서 불러오지 못한 로그인은 다시 읽지 않는다.
+  // 로그인 창이 닫히며 앱이 다시 앞에 올 때 앞의 로그인을 읽어 가입 화면이나 로그인 상태로 바꾸지 않게 한다.
+  stopRestoreRetry();
   const nonce = Crypto.randomUUID();
   const hashed = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, nonce);
   let credential: AppleAuthentication.AppleAuthenticationCredential;
@@ -263,11 +460,12 @@ export async function signInWithApple() {
     if ((err as { code?: string }).code === 'ERR_REQUEST_CANCELED') throw new Cancelled();
     throw err;
   }
-  if (!credential.identityToken) throw new Error('애플에서 로그인 정보를 받지 못했어요');
+  if (!credential.identityToken) throw new AuthMessage('애플에서 로그인 정보를 받지 못했어요');
   // 이름은 가입 화면에 미리 넣는 데만 쓰고, 동의 전에는 계정(서버)에 저장하지 않는다.
   // 다음 시도에 이름이 없으면 기본 닉네임이 들어간다.
   appleName = joinName(credential.fullName?.givenName, credential.fullName?.familyName);
   appleCode = credential.authorizationCode ? { code: credential.authorizationCode, at: Date.now() } : null;
+  signInStarted = true;
   const { error } = await supabase.auth.signInWithIdToken({
     provider: 'apple',
     token: credential.identityToken,
@@ -278,19 +476,23 @@ export async function signInWithApple() {
 
 /** 카카오: Supabase가 만든 카카오 로그인 페이지를 앱 안 브라우저로 열고, 돌아온 코드로 로그인한다. */
 export async function signInWithKakao() {
-  if (!supabase) throw new Error('로그인 설정이 아직 없어요');
+  if (!supabase) throw new AuthMessage('로그인 설정이 아직 없어요');
   const redirectTo = Linking.createURL('auth-callback');
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'kakao',
     options: { redirectTo, skipBrowserRedirect: true },
   });
   if (error) throw error;
+  stopRestoreRetry(); // signInWithApple과 같다
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (result.type !== 'success') throw new Cancelled();
   const params = Linking.parse(result.url).queryParams ?? {};
+  // 카카오 동의 화면에서 취소하면 access_denied로 돌아온다.
+  if (params.error === 'access_denied') throw new Cancelled();
   if (params.error) throw new Error(String(params.error_description ?? params.error));
   const code = typeof params.code === 'string' ? params.code : '';
-  if (!code) throw new Error('카카오에서 로그인 정보를 받지 못했어요');
+  if (!code) throw new AuthMessage('카카오에서 로그인 정보를 받지 못했어요');
+  signInStarted = true;
   const exchanged = await supabase.auth.exchangeCodeForSession(code);
   if (exchanged.error) throw exchanged.error;
 }
@@ -320,7 +522,9 @@ export async function completeSignup(profile: Pick<Profile, 'nickname'>) {
       if (current.status !== 'needsSignup' || current.user.id !== user.id) return;
       await applyUser(user);
       // 서버의 프로필을 읽지 못했으면 가입 화면에 남겨 다시 해 보게 한다 (닫히면 가입을 그만둔 것으로 보고 로그아웃한다).
-      if (getAuth().status === 'needsSignup') throw new Error('가입 정보를 확인하지 못했어요. 잠시 뒤 다시 해 주세요.');
+      if (getAuth().status === 'needsSignup') {
+        throw new AuthMessage('가입 정보를 확인하지 못했어요. 잠시 뒤 다시 해 주세요.');
+      }
       return;
     }
     throw error;
@@ -370,10 +574,12 @@ function warnSkipped(context: string, data: unknown) {
  * 프로필이 없을 때만 지운다: 그사이 다른 기기에서 가입을 마쳤으면 서버 함수도 지우지 않는다 (onlyIfNoProfile).
  * 가입 전이라 계정과 맞춘 적이 없으므로 이 기기의 내 약통과 동기화 기록은 건드리지 않는다.
  * 인터넷이 없거나 오래 걸리면 지우지 못한 채 넘어간다 (로그아웃은 그대로 한다).
+ * 더 할 일이 없으면(지웠거나, 가입을 마친 계정이거나, 이미 없는 계정) true를 돌려준다.
  */
-async function discardSignup(user: User, provider: Provider) {
+async function discardSignup(user: User, provider: Provider): Promise<boolean> {
   const client = supabase;
-  if (!client) return;
+  if (!client) return true;
+  let done = false;
   const code =
     provider === 'apple' && appleCode && Date.now() - appleCode.at < APPLE_CODE_TTL_MS ? appleCode.code : undefined;
   appleCode = null;
@@ -381,20 +587,38 @@ async function discardSignup(user: User, provider: Provider) {
   // 보내더라도 그만둔 로그인의 토큰으로만 보낸다 (새로 로그인한 계정을 지우지 않게).
   let late = false;
   const task = (async () => {
-    const { data: current } = await client.auth.getSession();
+    const { data: current, error: sessionError } = await client.auth.getSession();
     const session = current.session;
-    if (!session || session.user.id !== user.id || late) return;
+    if (late) return;
+    // 이 로그인이 이미 없으면 이 토큰으로는 할 수 있는 것이 없다 (인터넷이 없어 토큰을 새로 받지 못한 경우는 빼고).
+    if (!session || session.user.id !== user.id) {
+      done = !(!session && isAuthRetryableFetchError(sessionError));
+      return;
+    }
     const { data: profile, error } = await client.from('profiles').select('id').eq('id', user.id).maybeSingle();
-    if (error || profile || late) return;
+    if (error || late) return;
+    if (profile) {
+      done = true;
+      return;
+    }
     const result = await client.functions.invoke('delete-account', {
       headers: { Authorization: `Bearer ${session.access_token}` },
       body: { appleAuthorizationCode: code, onlyIfNoProfile: true },
     });
-    if (result.error) console.warn('가입하지 않은 로그인 정보를 지우지 못했어요', result.error);
-    else warnSkipped('가입하지 않은 로그인 정보를 지우며 건너뛴 단계', result.data);
+    if (late) return;
+    if (result.error) {
+      // 401: 이미 없는 계정, 409: 그사이 가입을 마친 계정
+      const status = (result.error as { context?: { status?: unknown } }).context?.status;
+      done = status === 401 || status === 409;
+      console.warn('가입하지 않은 로그인 정보를 지우지 못했어요', result.error);
+    } else {
+      done = true;
+      warnSkipped('가입하지 않은 로그인 정보를 지우며 건너뛴 단계', result.data);
+    }
   })().catch((err) => console.warn('가입하지 않은 로그인 정보를 지우지 못했어요', err));
   await within(task, 8000);
   late = true;
+  return done;
 }
 
 /**
@@ -406,6 +630,7 @@ async function discardSignup(user: User, provider: Provider) {
  */
 export async function signOut() {
   const unfinished = state.status === 'needsSignup' ? state : null;
+  stopRestoreRetry();
   await flushSync();
   stopSync();
   appleName = '';
@@ -429,20 +654,24 @@ export async function signOut() {
 
 /**
  * 계정 삭제 (앱스토어 필수). 서버(Edge Function)가 계정과 백업을 지우고 카카오 연결 끊기·애플 토큰 철회를 한다.
- * 애플은 철회에 필요한 일회용 코드를 받으려고 한 번 더 확인 창을 띄운다.
+ * 애플 로그인이 연결된 계정이면(처음엔 카카오로 가입했어도) 철회에 필요한 일회용 코드를 받으려고 한 번 더 확인 창을 띄운다.
  */
 export async function deleteAccount() {
   if (!supabase || (state.status !== 'signedIn' && state.status !== 'needsSignup')) return;
   let appleAuthorizationCode: string | undefined;
-  if (state.provider === 'apple' && Platform.OS === 'ios') {
+  const { user, provider } = state;
+  if (hasApple(user) && (await isAppleAvailable())) {
     try {
       const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
       appleAuthorizationCode = credential.authorizationCode ?? undefined;
     } catch (err) {
       if ((err as { code?: string }).code === 'ERR_REQUEST_CANCELED') throw new Cancelled();
-      throw err;
+      // 애플로 가입한 계정은 철회 코드가 꼭 있어야 한다. 카카오로 가입하고 애플이 이어진 계정이면 철회 없이 지운다.
+      if (provider === 'apple') throw err;
+      console.warn('애플 확인을 받지 못해 토큰 철회 없이 지워요', err);
     }
   }
+  if (state.status !== 'signedIn' && state.status !== 'needsSignup') return;
   const signedUp = state.status === 'signedIn';
   const { data, error } = await supabase.functions.invoke('delete-account', { body: { appleAuthorizationCode } });
   if (error) throw error;
@@ -453,6 +682,7 @@ export async function deleteAccount() {
   // 가입 전이었으면 이 계정과 맞춘 적이 없으니, 앞서 맞추던 계정의 기록은 그대로 둔다.
   if (signedUp) await forgetAccount();
   else stopSync();
+  stopRestoreRetry();
   await signOutHere();
   authEpoch += 1;
   setState({ status: 'signedOut' });

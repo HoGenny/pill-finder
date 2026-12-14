@@ -8,7 +8,7 @@ import { TabScreen } from '@/components/tab-screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { refreshLocation, requestLocation, useLocation } from '@/lib/location';
-import { describeNearby } from '@/lib/pharmacy-distance';
+import { describeNearby, useNow } from '@/lib/pharmacy-distance';
 import {
   closest,
   hasPharmacyData,
@@ -21,7 +21,7 @@ import {
   type Pharmacy,
 } from '@/lib/pharmacies';
 
-/** 켜고 끄는 필터. 여러 개를 켜면 모두 맞는 약국만 남는다. 아무것도 안 켜면 가까운 약국 전부. */
+/** 켜고 끄는 필터. 여러 개를 켜면 모두 맞는 약국만 남는다. 아무것도 안 켜면 가까운 약국 전부. '심야'는 오늘 22시 넘어서까지 여는 약국. */
 const FILTERS: { key: Filter; label: string; count: string }[] = [
   { key: 'open', label: '지금 영업 중', count: '지금 영업 중' },
   { key: 'late', label: '심야', count: '심야' },
@@ -33,23 +33,8 @@ const MAP_PINS = 15;
 /** 목록을 한 번에 이만큼씩 보여 준다 ("더 보기") */
 const PAGE = 30;
 const RADIUS = 5000;
-/** 5km 안에 약국이 하나도 없을 때 대신 보여 줄 가장 가까운 약국 수 */
+/** 5km 안에 (켠 필터에 맞는) 약국이 하나도 없을 때 대신 보여 줄 가장 가까운 약국 수 */
 const WIDE_COUNT = 10;
-
-/** 1분마다, 그리고 탭에 돌아올 때마다 영업 여부를 다시 계산한다. */
-function useNow(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  useFocusEffect(
-    useCallback(() => {
-      setNow(new Date());
-    }, []),
-  );
-  return now;
-}
 
 function openDirections(pharmacy: Pharmacy) {
   const { lat, lon } = pharmacy;
@@ -66,7 +51,10 @@ function openDirections(pharmacy: Pharmacy) {
 }
 
 function call(tel: string) {
-  Linking.openURL(`tel:${tel.replace(/[^0-9+]/g, '')}`);
+  // 전화가 없는 기기(iPad 등)에서는 열리지 않는다.
+  Linking.openURL(`tel:${tel.replace(/[^0-9+]/g, '')}`).catch(() =>
+    Alert.alert('전화를 걸 수 없어요', `이 기기에서는 전화를 걸 수 없어요.\n전화번호: ${tel}`),
+  );
 }
 
 export default function PharmacyScreen() {
@@ -166,14 +154,18 @@ function Nearest({
     () => nearby(lat, lon, now, { filters, limit: Infinity, radius: RADIUS }),
     [lat, lon, now, filters],
   );
-  // 필터를 끄고도 5km 안에 약국이 없으면(군 지역 등) 거리와 상관없이 가장 가까운 약국을 보여 준다.
-  const widened = covered && inRadius.length === 0 && filters.length === 0;
+  // 5km 안에 (켠 필터에 맞는) 약국이 없으면(밤, 군 지역 등) 더 먼 곳까지 같은 조건으로 가장 가까운 약국을 찾는다.
+  const widened = covered && inRadius.length === 0;
   const all = useMemo(
-    () => (widened ? closest(lat, lon, now, WIDE_COUNT) : inRadius),
-    [widened, lat, lon, now, inRadius],
+    () => (widened ? closest(lat, lon, now, { filters, limit: WIDE_COUNT }) : inRadius),
+    [widened, lat, lon, now, filters, inRadius],
   );
   // 화면에는 shown곳까지만 그린다.
   const list = all.slice(0, shown);
+  // 지도에는 앞쪽 MAP_PINS곳만 핀을 꽂는다. 그 뒤의 약국을 고르면 그 약국 핀도 꽂는다.
+  const pins = list.slice(0, MAP_PINS);
+  const picked = list.find((item) => item.pharmacy.id === selected);
+  if (picked && !pins.includes(picked)) pins.push(picked);
   // 넓혀 보여 줄 때는 지도에 내 위치와 가장 가까운 약국이 함께 들어오게 한다.
   const focus = widened ? all[0]?.pharmacy : undefined;
 
@@ -282,7 +274,7 @@ function Nearest({
           showsUserLocation
           showsPointsOfInterests={false}
           toolbarEnabled={false}>
-          {list.slice(0, MAP_PINS).map((item) => {
+          {pins.map((item) => {
             const on = item.pharmacy.id === selected;
             return (
               <Marker
@@ -299,10 +291,10 @@ function Nearest({
       </View>
 
       {list.length === 0 ? (
-        // 필터가 꺼져 있으면 위에서 가장 가까운 약국으로 넓히므로, 여기는 필터를 켰을 때만 온다.
+        // 5km 안이 비면 더 먼 곳까지 넓혀 찾으므로, 여기는 필터를 켜고 넓혀도 없을 때만 온다.
         <Message
           title="조건에 맞는 약국이 없어요"
-          text="5km 안에서 찾았어요. 다른 조건을 골라 보세요."
+          text="더 먼 곳까지 찾아봤지만 없었어요. 다른 조건을 골라 보세요."
           action="필터 모두 끄기"
           onAction={() => changeFilters([])}
         />
@@ -310,7 +302,9 @@ function Nearest({
         <>
           <ThemedText themeColor="textSecondary" style={styles.count}>
             {widened
-              ? '5km 안에는 없어서 가장 가까운 약국을 보여 드려요'
+              ? countLabel
+                ? `5km 안에 ${countLabel} 약국이 없어서 더 먼 곳까지 찾았어요`
+                : '5km 안에는 없어서 가장 가까운 약국을 보여 드려요'
               : `5km 안 ${countLabel ? `${countLabel} ` : ''}약국 ${all.length.toLocaleString()}곳`}
           </ThemedText>
           {list.map((item) => (
@@ -358,11 +352,8 @@ function Row({
 }) {
   const theme = useTheme();
   const { pharmacy, status } = item;
-  const tag = status.open
-    ? status.late
-      ? { label: '심야', color: theme.accent }
-      : { label: '영업 중', color: theme.safe }
-    : null;
+  // 열려 있으면 늘 '영업 중'. 늦게까지 여는지는 '심야' 필터와 닫는 시각으로 알 수 있다.
+  const tag = status.open ? { label: '영업 중', color: theme.safe } : null;
 
   // 펼치기(약국 정보)와 길찾기·전화 버튼을 형제로 둔다. 버튼을 감싼 Pressable은 iOS VoiceOver에서 하나로 묶여 버튼에 닿을 수 없다.
   return (
@@ -477,7 +468,7 @@ function Message({
           onPress={onAction}
           style={({ pressed }) => [
             styles.messageButton,
-            { backgroundColor: theme.accent, opacity: pressed ? 0.8 : 1 },
+            { backgroundColor: theme.accentFill, opacity: pressed ? 0.8 : 1 },
           ]}>
           <ThemedText style={[styles.messageButtonText, { color: theme.onAccent }]}>{action}</ThemedText>
         </Pressable>

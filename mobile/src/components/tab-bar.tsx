@@ -56,7 +56,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           accessibilityRole="button"
           accessibilityLabel="촬영"
           onPress={findByPhoto}
-          style={({ pressed }) => [styles.camera, { backgroundColor: theme.accent, opacity: pressed ? 0.8 : 1 }]}>
+          style={({ pressed }) => [styles.camera, { backgroundColor: theme.accentFill, opacity: pressed ? 0.8 : 1 }]}>
           <Icon name="camera" size={24} color={theme.onAccent} strokeWidth={2} />
         </Pressable>
         {tabs.slice(2)}

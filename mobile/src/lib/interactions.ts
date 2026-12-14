@@ -7,6 +7,8 @@ import raw from '@/data/dur.json';
  */
 type DurData = {
   source: string;
+  /** 원본을 받은 날 "2026-12-13". 예전 데이터에는 없다. */
+  date?: string;
   ingredients: string[];
   dur: [name: string, group: number][];
   groups: string[];
@@ -89,6 +91,68 @@ function getIndex(): Index {
 }
 
 export const DUR_SOURCE = '식약처 DUR 정보 기준';
+/** DUR 데이터 기준일 (YYYY-MM-DD). 모르면 undefined */
+export const DUR_UPDATED: string | undefined = data.date;
+
+/**
+ * 식약처 효능군 이름 중 영어로만 적혔거나 다듬을 이름의 한글 표시 이름.
+ * 원본 이름은 데이터에 그대로 두고 화면에 보여 줄 때만 바꾼다.
+ */
+const GROUP_LABEL: Record<string, string> = {
+  'Beta Blockers': '베타차단제',
+  'Alpha Blockers': '알파차단제',
+  Vasodilators: '혈관확장제',
+  'CCB:Dihydro pyridines': '칼슘채널차단제(디히드로피리딘계)',
+  'CCB:non-Dihydro pyridines': '칼슘채널차단제(비디히드로피리딘계)',
+  'Thiazide계 및 Thiazide-like 이뇨제': '티아지드계·티아지드 유사 이뇨제',
+  'ACE inhibitors': '안지오텐신 전환효소 억제제(ACE 억제제)',
+  ARB: '안지오텐신 수용체 차단제(ARB)',
+  Barbiturates계: '바르비투르산계',
+  'Benzodiazepine receptor agonist': '벤조디아제핀 수용체 작용제',
+  '항정신병제 (phenothiazines계)': '항정신병제(페노티아진계)',
+  '항정신병제 (butyrophenone계)': '항정신병제(부티로페논계)',
+  '항정신병제 (thioxanthene계)': '항정신병제(티오잔텐계)',
+  '항정신병제 (diazepines, oxazepines and thiaxepines 계)': '항정신병제(디아제핀·옥사제핀·티아제핀계)',
+  '항정신병제 (benzamides계)': '항정신병제(벤즈아미드계)',
+  '항정신병제 (benzisoxazole계)': '항정신병제(벤즈이속사졸계)',
+  '항불안제 (benzodiazepine계)': '항불안제(벤조디아제핀계)',
+  '항불안제 (azaspirodecanedione계)': '항불안제(아자스피로데칸디온계)',
+  SSRI: '선택적 세로토닌 재흡수 억제제(SSRI)',
+  SNRI: '세로토닌·노르에피네프린 재흡수 억제제(SNRI)',
+  'K+ sparing 이뇨제': '칼륨 보존 이뇨제',
+  'Xanthine계 기관지확장제': '잔틴계 기관지확장제',
+  '정신자극제 (nootropics)': '정신자극제(인지기능 개선제)',
+  '도파민성 항파킨슨제 (dopa and dopa 유도체)': '도파민성 항파킨슨제(레보도파류)',
+  '도파민성 항파킨슨제 (도파민 작용제)': '도파민성 항파킨슨제(도파민 작용제)',
+  // 원본 오타 ("항파키슨제"). 같은 효능군(프라미펙솔·로피니롤과 같은 도파민 작용제)이라 같은 이름으로 보여 준다.
+  '도파민성 항파키슨제 (도파민 작용제)': '도파민성 항파킨슨제(도파민 작용제)',
+  'Nicotinic acid 계': '니코틴산계',
+  'Fibrate 계': '피브레이트계',
+};
+
+/**
+ * 효능군 이름을 화면용으로 다듬는다. 표에 없으면 한글 이름 뒤의 영어 괄호를 떼고 ("비구아나이드계(Biguanide)" → "비구아나이드계"),
+ * 그래도 한글이 없으면 원본 그대로 둔다. "기타"처럼 이름으로 쓸 수 없는 효능군은 빈 문자열.
+ */
+export function groupLabel(raw: string): string {
+  const name = raw.replace(/\s+/g, ' ').trim();
+  if (!name || name === '기타') return '';
+  const mapped = GROUP_LABEL[name];
+  if (mapped) return mapped;
+  const bare = name.replace(/\s*\([^()가-힣]*\)$/, '').trim();
+  // "치매치료제 (항콜린에스테라제)"처럼 괄호 앞 띄어쓰기는 표 이름과 맞춰 붙인다.
+  return /[가-힣]/.test(bare) ? bare.replace(/\s+\(/g, '(') : name;
+}
+
+/**
+ * 효능군을 견줄 때 쓰는 값. 표시 이름이 같으면 같은 효능군으로 본다 (원본 오타로 둘로 나뉜 "도파민 작용제" 등).
+ * 이름으로 쓸 수 없는 효능군("기타")은 번호로 견준다.
+ */
+let groupKeys: string[] | undefined;
+const groupKeyOf = (group: number) => {
+  groupKeys ??= data.groups.map((g, i) => groupLabel(g) || `#${i}`);
+  return groupKeys[group];
+};
 
 /** 확인할 약 하나. 내 약통의 약이나 검색으로 고른 약. */
 export type CheckedMed = { pillId?: string; name: string };
@@ -96,6 +160,7 @@ export type CheckedMed = { pillId?: string; name: string };
 export type Finding =
   | { kind: 'taboo'; meds: [CheckedMed, CheckedMed]; ingredients: [string, string]; reason: string }
   | { kind: 'duplicate'; meds: CheckedMed[]; ingredients: string[] }
+  /** group: 화면용 효능군 이름 (groupLabel). 이름으로 쓸 수 없으면 빈 문자열 */
   | { kind: 'class'; meds: [CheckedMed, CheckedMed]; group: string };
 
 export type CheckResult = {
@@ -149,7 +214,7 @@ export function checkMeds(meds: CheckedMed[]): CheckResult {
       const a = known[i];
       const b = known[j];
       const reported = new Set<string>();
-      const reportedGroups = new Set<number>();
+      const reportedGroups = new Set<string>();
       for (const da of a.dur) {
         for (const db of b.dur) {
           const key = da < db ? `${da}:${db}` : `${db}:${da}`;
@@ -165,11 +230,13 @@ export function checkMeds(meds: CheckedMed[]): CheckResult {
               reason: data.reasons[reason],
             });
           }
-          const group = data.dur[da][1];
+          const ga = data.dur[da][1];
+          const gb = data.dur[db][1];
+          const group = ga >= 0 && gb >= 0 ? groupKeyOf(ga) : undefined;
           // 같은 성분끼리는 중복 성분으로 알려 주니 효능군 중복에서는 뺀다.
-          if (group >= 0 && group === data.dur[db][1] && durKey[da] !== durKey[db] && !reportedGroups.has(group)) {
+          if (group && group === groupKeyOf(gb) && durKey[da] !== durKey[db] && !reportedGroups.has(group)) {
             reportedGroups.add(group);
-            classes.push({ kind: 'class', meds: [a.med, b.med], group: data.groups[group] });
+            classes.push({ kind: 'class', meds: [a.med, b.med], group: groupLabel(data.groups[ga]) });
           }
         }
       }

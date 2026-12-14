@@ -6,6 +6,7 @@ import { Chip } from '@/components/chip';
 import { PillSearch } from '@/components/pill-search';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { doseUnit } from '@/lib/bag-parser';
 import { shortName, type Med } from '@/lib/cabinet';
 import { BASES } from '@/lib/reminders';
 
@@ -47,6 +48,17 @@ function EditorBody({ med, onSave, onDelete, onClose }: Omit<Props, 'visible'>) 
     med ? { pillId: med.pillId, name: med.name } : null,
   );
   const [dose, setDose] = useState(med?.dose ?? '1정');
+
+  // 약을 고르면 1회 양의 단위를 그 약에 맞춘다: 캡슐이면 "2정" → "2캡슐", 정제면 "1캡슐" → "1정".
+  // 그 밖의 양("0.5정", "5ml")은 사용자가 쓴 그대로 둔다.
+  const pick = (pill: { id: string; name: string }) => {
+    setPicked({ pillId: pill.id, name: pill.name });
+    const unit = doseUnit(pill.name);
+    setDose((d) => {
+      const count = d.trim().match(/^(\d+)\s*(?:정|캡슐)$/)?.[1];
+      return count ? `${count}${unit}` : d;
+    });
+  };
   const [perDay, setPerDay] = useState(med?.perDay);
   const [timing, setTiming] = useState(med?.timing);
   const [days, setDays] = useState(med?.days ? String(med.days) : '');
@@ -89,7 +101,7 @@ function EditorBody({ med, onSave, onDelete, onClose }: Omit<Props, 'visible'>) 
             )}
             <PillSearch
               placeholder={picked ? '다른 약으로 바꾸려면 이름을 검색하세요' : '약 이름을 검색하세요 (예: 타이레놀)'}
-              onPick={(pill) => setPicked({ pillId: pill.id, name: pill.name })}
+              onPick={pick}
             />
           </Field>
         </View>
@@ -207,7 +219,9 @@ function DosageBody({ count, onApply, onClose }: Omit<DosageSheetProps, 'visible
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <ThemedText themeColor="textSecondary" style={styles.hint}>
-          고른 항목만 약 {count}개에 똑같이 넣어요. 비워 둔 항목은 약마다 원래 값을 그대로 둬요.
+          {count === 1
+            ? '고른 항목만 바꿔요. 비워 둔 항목은 원래 값을 그대로 둬요.'
+            : `고른 항목만 약 ${count}개에 똑같이 넣어요. 비워 둔 항목은 약마다 원래 값을 그대로 둬요.`}
         </ThemedText>
         <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
           <Field label="1회 먹는 양">
@@ -255,7 +269,11 @@ function DosageBody({ count, onApply, onClose }: Omit<DosageSheetProps, 'visible
           </Field>
         </View>
 
-        <Button label={`약 ${count}개에 적용`} disabled={empty || count === 0} onPress={() => onApply(patch)} />
+        <Button
+          label={count === 1 ? '적용' : `약 ${count}개에 적용`}
+          disabled={empty || count === 0}
+          onPress={() => onApply(patch)}
+        />
       </ScrollView>
     </View>
   );

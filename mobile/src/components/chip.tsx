@@ -22,8 +22,8 @@ export function Chip({ label, selected, onPress, swatch }: Props) {
       style={[
         styles.chip,
         {
-          backgroundColor: selected ? theme.accent : theme.backgroundElement,
-          borderColor: selected ? theme.accent : theme.border,
+          backgroundColor: selected ? theme.accentFill : theme.backgroundElement,
+          borderColor: selected ? theme.accentFill : theme.border,
         },
       ]}>
       {swatch !== undefined && (

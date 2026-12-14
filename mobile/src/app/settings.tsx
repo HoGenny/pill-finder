@@ -9,7 +9,15 @@ import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth } from '@/constants/theme';
 import { pills } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
-import { Cancelled, deleteAccount, signOut, updateNickname, useAuth, type AuthState } from '@/lib/auth';
+import {
+  authErrorMessage,
+  Cancelled,
+  deleteAccount,
+  signOut,
+  updateNickname,
+  useAuth,
+  type AuthState,
+} from '@/lib/auth';
 import { clearLocalData } from '@/lib/local-data';
 import { dayKey } from '@/lib/store';
 import { syncNow, useSyncMeta } from '@/lib/sync';
@@ -210,8 +218,8 @@ export default function SettingsScreen() {
     Alert.alert(
       '이 기기의 데이터를 지울까요?',
       account
-        ? '이 기기에 저장된 내 약통·복약 알림·지난 알림을 지우고 로그아웃해요. 계정에 백업한 내용은 남아 있어서 다시 로그인하면 돌아와요.'
-        : '이 기기에 저장된 내 약통·복약 알림·지난 알림이 모두 지워지고 되돌릴 수 없어요. 예약된 복약 알림도 모두 꺼져요.',
+        ? '이 기기에 저장된 내 약통·복약 알림·최근 기록을 지우고 로그아웃해요. 계정에 백업한 내용은 남아 있어서 다시 로그인하면 돌아와요.'
+        : '이 기기에 저장된 내 약통·복약 알림·최근 기록이 모두 지워지고 되돌릴 수 없어요. 예약된 복약 알림도 모두 꺼져요.',
       [
         { text: '취소', style: 'cancel' },
         {
@@ -245,7 +253,7 @@ export default function SettingsScreen() {
               Alert.alert('계정을 삭제했어요');
             } catch (err) {
               if (err instanceof Cancelled) return;
-              Alert.alert('삭제하지 못했어요', err instanceof Error ? err.message : '잠시 뒤에 다시 해 주세요.');
+              Alert.alert('삭제하지 못했어요', authErrorMessage(err));
             }
           },
         },
@@ -319,7 +327,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   profile: {
-    height: 72,
+    // 큰 글씨에서 닉네임과 이메일이 두 줄을 넘으면 늘어난다. 기본 크기에서는 72 그대로.
+    minHeight: 72,
+    paddingVertical: 10,
     paddingLeft: 14,
     paddingRight: 16,
     borderRadius: 24,

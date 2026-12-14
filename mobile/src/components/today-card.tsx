@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { NotificationsOffNotice, useNotificationsOff } from '@/components/notifications-off';
@@ -9,10 +9,12 @@ import { useTheme } from '@/hooks/use-theme';
 import { cabinet, groupSummary, useCabinet } from '@/lib/cabinet';
 import { rescheduleAll } from '@/lib/notifications';
 import {
+  currentDose,
   doseDayNow,
   dosesOn,
   hasLiveReminder,
   markTaken,
+  nextDoseAt,
   NIGHT_END_HOUR,
   reminderStore,
   unmarkTaken,
@@ -72,6 +74,7 @@ export function useToday(): [string, () => void] {
 /**
  * 오늘 먹을 때(아침·점심·저녁…)와 먹었는지. withAction이면 "○○ 약 먹었어요" 버튼을 보여 주고,
  * 칸을 눌러 먹었다는 표시를 넣거나 뺄 수 있다 (잘못 누른 것을 되돌릴 수 있게).
+ * 버튼은 시각이 이미 된 때 중 아직 안 먹은 가장 늦은 때를 가리킨다. 그보다 앞서 놓친 때는 칸을 눌러 표시한다.
  */
 export function TodayCard({ withAction = false }: { withAction?: boolean }) {
   const theme = useTheme();
@@ -83,7 +86,26 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
   const today = dayKey(new Date(now));
   const isYesterday = day !== today;
   const doses = dosesOn(state, day, groups);
-  const next = doses.find((d) => !d.done);
+  const next = currentDose(doses, day, new Date(now));
+  // 같은 때(아침)가 시각별로 나뉘었으면 버튼에 시각도 적는다.
+  const nextLabel =
+    next && doses.some((d) => d !== next && d.key === next.key) ? `${next.label} ${next.time}` : next?.label;
+  // 다음 때의 시각이 되면 다시 그려 버튼이 그때를 가리키게 한다.
+  const upcoming = nextDoseAt(doses, day, new Date(now));
+  useEffect(() => {
+    if (upcoming === null) return;
+    const timer = setTimeout(refreshClock, Math.max(0, upcoming - Date.now()) + 1000);
+    return () => clearTimeout(timer);
+  }, [upcoming, refreshClock]);
+  // 글씨를 키우면 칸이 좁아 넘치지 않게, 칸의 최소 폭도 키워 다음 줄로 넘기고 위아래 여백을 둔다.
+  // 기본 글씨 크기에서는 예전과 같은 모양이다 (한 줄에 모두, 높이 56).
+  const { fontScale } = useWindowDimensions();
+  const large = fontScale > 1;
+  const slotSize = {
+    minWidth: 52 * Math.max(1, fontScale),
+    paddingVertical: large ? 6 : 0,
+    paddingHorizontal: large ? 4 : 0,
+  };
   const activeIds = new Set(doses.flatMap((d) => d.groupIds));
   const meds = groups.filter((g) => activeIds.has(g.id)).flatMap((g) => g.meds);
   const notificationsOff = useNotificationsOff() && hasLiveReminder(state, groups, today);
@@ -148,7 +170,7 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
             const label = dose.done ? '완료' : isNext ? '다음' : undefined;
             return (
               <Pressable
-                key={dose.key}
+                key={dose.id}
                 accessibilityRole={withAction ? 'button' : undefined}
                 accessibilityLabel={`${dose.label} ${dose.time}${label ? ` ${label}` : ''}`}
                 accessibilityHint={
@@ -160,6 +182,7 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
                 onPress={withAction ? () => toggle(dose, !dose.done) : undefined}
                 style={({ pressed }) => [
                   styles.slot,
+                  slotSize,
                   dose.done
                     ? { backgroundColor: theme.accentSoft }
                     : isNext
@@ -195,7 +218,7 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
             { backgroundColor: theme.accentSoft, opacity: pressed || busy ? 0.7 : 1 },
           ]}>
           <Icon name="check" size={20} color={theme.accent} strokeWidth={2.2} />
-          <ThemedText style={[styles.actionLabel, { color: theme.accent }]}>{next.label} 약 먹었어요</ThemedText>
+          <ThemedText style={[styles.actionLabel, { color: theme.accent }]}>{nextLabel} 약 먹었어요</ThemedText>
         </Pressable>
       )}
       {withAction && doses.length > 0 && !next && (
@@ -254,11 +277,14 @@ const styles = StyleSheet.create({
   },
   slots: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
+  // 높이를 고정하지 않아 글씨를 키워도 칸 밖으로 넘치지 않는다. 기본 크기에서는 56 그대로다.
   slot: {
-    flex: 1,
-    height: 56,
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: 56,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
@@ -267,6 +293,7 @@ const styles = StyleSheet.create({
   slotLabel: {
     fontSize: 12,
     lineHeight: 17,
+    textAlign: 'center',
   },
   slotTime: {
     fontSize: 15,
@@ -274,7 +301,8 @@ const styles = StyleSheet.create({
     fontWeight: 700,
   },
   action: {
-    height: 48,
+    minHeight: 48,
+    paddingVertical: 8,
     borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
@@ -282,6 +310,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionLabel: {
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: 700,
   },

@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { Cancelled, isAppleAvailable, signInWithApple, signInWithKakao, useAuth } from '@/lib/auth';
+import { authErrorMessage, Cancelled, isAppleAvailable, signInWithApple, signInWithKakao, useAuth } from '@/lib/auth';
 
 // 두 로그인 버튼은 높이·글자·로고 크기를 똑같이 쓴다.
 // Apple 공식 버튼(AppleAuthenticationButton)은 글자 크기를 높이에 맞춰 스스로 정해 카카오 버튼과 맞출 수 없어서,
@@ -52,7 +52,7 @@ export function LoginButtons({ onSkip }: Props) {
       await (provider === 'apple' ? signInWithApple() : signInWithKakao());
     } catch (err) {
       if (!(err instanceof Cancelled)) {
-        Alert.alert('로그인하지 못했어요', err instanceof Error ? err.message : '잠시 뒤에 다시 해 주세요.');
+        Alert.alert('로그인하지 못했어요', authErrorMessage(err));
       }
     } finally {
       setBusy(null);

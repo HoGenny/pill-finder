@@ -10,7 +10,7 @@
     "ios": {
       "icon": "./assets/alrok.icon",
       "bundleIdentifier": "com.hogenny.alrok",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "appleTeamId": "3MLQ95NQCZ",
       "usesAppleSignIn": true,
       "supportsTablet": false,

@@ -3,6 +3,9 @@ import '@/global.css';
 import { Platform } from 'react-native';
 
 // 홈 화면 시안의 색. 라이트가 기준이고 다크는 같은 역할로 맞췄다.
+// accent는 글자·아이콘·테두리에, accentFill은 흰 글자(onAccent)를 올리는 바탕(버튼, 고른 칩, 체크 상자)에 쓴다.
+// 라이트는 둘이 같은 색이다. 다크는 한 색으로 둘 다 4.5:1을 넘길 수 없어 나눴다
+// (다크 accent: accentSoft 위 4.90, 카드 위 5.50, 바탕 위 6.40 / 흰 글자와 accentFill 5.21).
 export const Colors = {
   light: {
     text: '#191F28',
@@ -13,6 +16,7 @@ export const Colors = {
     border: '#E5E8EB',
     toggleOff: '#C9CFD8',
     accent: '#1B64DA',
+    accentFill: '#1B64DA',
     accentSoft: '#E8F0FE',
     onAccent: '#FFFFFF',
     warningBackground: '#FFF4E0',
@@ -34,7 +38,8 @@ export const Colors = {
     textSecondary: '#A9B1BC',
     border: '#30343B',
     toggleOff: '#454A52',
-    accent: '#3D7FEA',
+    accent: '#5897F5',
+    accentFill: '#2A68D4',
     accentSoft: '#1B2A44',
     onAccent: '#FFFFFF',
     warningBackground: '#3A2C12',

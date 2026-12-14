@@ -17,7 +17,7 @@ import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { completeSignup, getAuth, signOut, useAuth } from '@/lib/auth';
+import { authErrorMessage, completeSignup, getAuth, signOut, useAuth } from '@/lib/auth';
 
 type Doc = 'terms' | 'privacy' | 'health';
 const REQUIRED: { key: Doc; label: string }[] = [
@@ -32,7 +32,9 @@ function Checkbox({ checked }: { checked: boolean }) {
     <View
       style={[
         styles.checkbox,
-        checked ? { backgroundColor: theme.accent, borderColor: theme.accent } : { borderColor: theme.toggleOff },
+        checked
+          ? { backgroundColor: theme.accentFill, borderColor: theme.accentFill }
+          : { borderColor: theme.toggleOff },
       ]}>
       {checked && <Icon name="check" size={16} color={theme.onAccent} strokeWidth={2.6} />}
     </View>
@@ -78,7 +80,7 @@ export default function SignupScreen() {
       await completeSignup({ nickname: name });
       if (router.canGoBack()) router.back();
     } catch (err) {
-      Alert.alert('가입하지 못했어요', err instanceof Error ? err.message : '잠시 뒤에 다시 해 주세요.');
+      Alert.alert('가입하지 못했어요', authErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -158,7 +160,7 @@ export default function SignupScreen() {
                 onPress={() => setAgreed((a) => ({ ...a, [doc.key]: !a[doc.key] }))}
                 style={styles.rowMain}>
                 <Checkbox checked={agreed[doc.key]} />
-                <ThemedText style={styles.rowLabel} numberOfLines={1}>
+                <ThemedText style={styles.rowLabel}>
                   <ThemedText style={[styles.rowLabel, styles.required, { color: theme.accent }]}>필수 </ThemedText>
                   {doc.label}
                 </ThemedText>
@@ -184,7 +186,7 @@ export default function SignupScreen() {
           onPress={submit}
           style={({ pressed }) => [
             styles.submit,
-            { backgroundColor: theme.accent, opacity: !canSubmit ? 0.4 : pressed ? 0.75 : 1 },
+            { backgroundColor: theme.accentFill, opacity: !canSubmit ? 0.4 : pressed ? 0.75 : 1 },
           ]}>
           {saving ? (
             <ActivityIndicator color={theme.onAccent} />

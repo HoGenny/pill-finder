@@ -76,7 +76,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 
 ■ 로그인 없이 바로 시작
 - 모든 기능을 로그인 없이 쓸 수 있어요.
-- 기기를 바꿔도 내 약통을 이어 쓰고 싶다면 Apple 또는 카카오 계정으로 백업할 수 있어요.
+- 기기를 바꿔도 내 약통과 복약 알림을 이어 쓰고 싶다면 Apple 또는 카카오 계정으로 백업할 수 있어요.
 - 계정은 설정에서 언제든 삭제할 수 있어요.
 
 
@@ -140,10 +140,10 @@ Alrok helps users identify pills and manage their medications. All features work
 - Search by imprint/shape/color: Home > "모양·색·각인".
 - Interaction check: Home > "같이 먹어도 될까?" uses the Korean MFDS DUR data.
 - Situation guide: Home > "상황별 약 안내" card (below "같이 먹어도 될까?"), with two tabs: "술 마셨을 때" (after drinking alcohol) and "두통·생리통" (headache and period pain; painkiller leaflets usually list both, so they share one list and each ingredient family is tagged with the symptoms its leaflets list). It is also reachable from 내 약통 tab > "술 마셨을 때 확인하기" and from a pill detail screen whose leaflet mentions alcohol. The headache and period-pain tab works right away. The alcohol tab reads the user's own medicines, so add one first: 내 약통 tab > "+" > "사진 없이 직접 입력할게요" > search a name such as 타이레놀 and pick it > "저장" > "내 약통에 등록". The guide shows the alcohol-related sentences from the leaflets of the medicines in the user's cabinet, and the ingredient families of over-the-counter medicines whose approved indications list headache or period pain. All leaflet sentences are quoted verbatim from the MFDS "e약은요" (Easy Drug Information) public leaflets with the source and date shown. The app does not recommend, rank or sell any drug: lists are in Korean alphabetical order and labeled as such, it never says how many hours to wait after drinking, and every guide screen ends with example questions to ask a pharmacist and a button to find a nearby pharmacy to ask them. The alcohol tab links to the painkiller tab only as "술 마신 날, 진통제 설명서의 술 주의 문장 보기" (view the alcohol warnings in painkiller leaflets): in that view each ingredient family shows its leaflet's alcohol warnings first and the product names stay collapsed until tapped. It also flags ingredients that overlap or are contraindicated with the user's own medicines (MFDS DUR data).
-- Nearby pharmacies: the 약국 tab uses location only while the app is in use. Pharmacy data covers South Korea only. Outside Korea (no pharmacy within 80 km) the tab shows a notice that only Korean pharmacies are included. In Korea it lists pharmacies within 5 km with open now / late night / holiday filters, and if there is none within 5 km it shows the 10 nearest. If you can simulate a location, Seoul (37.5663, 126.9779) shows the full list.
+- Nearby pharmacies: the 약국 tab uses location only while the app is in use. Pharmacy data covers South Korea only. Outside Korea (no pharmacy within 80 km) the tab shows a notice that only Korean pharmacies are included. In Korea it lists pharmacies within 5 km with open now / late night / holiday filters. If none within 5 km matches the selected filters (for example open now, late at night), it searches farther with the same filters and shows the 10 nearest matches. If you can simulate a location, Seoul (37.5663, 126.9779) shows the full list.
 - Medication reminders and recall alerts use local notifications, only if the user allows notifications.
 
-Sign in (optional) only backs up the user's medicine cabinet. You can test it with Sign in with Apple; Kakao login needs a Korean Kakao account. Account deletion: Home > person icon (top right) > 계정 삭제 at the bottom of the settings screen (visible after signing in).
+Sign in (optional) only backs up the user's medicine cabinet and medication reminders. You can test it with Sign in with Apple; Kakao login needs a Korean Kakao account. Account deletion: Home > person icon (top right) > 계정 삭제 at the bottom of the settings screen (visible after signing in).
 
 Alrok is an information and reminder tool. It does not diagnose, prescribe, sell medicine, or connect users with medical providers. All drug, interaction, recall and pharmacy information comes from public government open data (Korean Ministry of Food and Drug Safety and National Medical Center, data.go.kr), and every result screen tells users to confirm with a pharmacist or doctor. The photo model was trained on a public dataset provided by NIA (AI Hub), and the app states how many pills it recognizes.
 ```

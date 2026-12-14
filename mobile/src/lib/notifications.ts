@@ -9,6 +9,7 @@ import {
   isPlannedId,
   markTaken,
   planNotifications,
+  reminderPrefs,
   reminderStore,
   type DoseData,
   type PlannedNotification,
@@ -161,11 +162,16 @@ const isOurs = (request: Notifications.NotificationRequest) =>
  */
 async function scheduleOnce() {
   if (!supported) return;
-  await Promise.all([reminderStore.ready(), cabinet.ready()]);
+  await Promise.all([reminderStore.ready(), cabinet.ready(), reminderPrefs.ready()]);
   const timeZone = currentTimeZone();
   const status = statusOf(await Notifications.getPermissionsAsync());
   setPermission(status);
-  const planned = status === 'granted' ? planNotifications(reminderStore.get(), cabinet.get(), new Date()) : [];
+  // 본문(약 이름을 보일지)이 바뀌면 sig도 달라져 그 알림만 새로 잡힌다.
+  const { showMedNames } = reminderPrefs.get();
+  const planned =
+    status === 'granted'
+      ? planNotifications(reminderStore.get(), cabinet.get(), new Date(), undefined, { showMedNames })
+      : [];
   const wanted = new Map(planned.map((n) => [n.id, signature(n, timeZone)]));
 
   const existing = (await Notifications.getAllScheduledNotificationsAsync()).filter(isOurs);

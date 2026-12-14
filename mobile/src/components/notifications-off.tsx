@@ -29,7 +29,10 @@ export function EnableNotificationsButton() {
           setBusy(false);
         }
       }}
-      style={({ pressed }) => [styles.button, { backgroundColor: theme.accent, opacity: pressed || busy ? 0.7 : 1 }]}>
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: theme.accentFill, opacity: pressed || busy ? 0.7 : 1 },
+      ]}>
       <ThemedText style={[styles.buttonLabel, { color: theme.onAccent }]}>알림 켜기</ThemedText>
     </Pressable>
   );

@@ -13,6 +13,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { groupTitle, shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
 import {
   checkAlcohol,
+  comboConflicts,
   conflictsBetween,
   conflictsWith,
   EASY_SOURCE,
@@ -279,11 +280,14 @@ function MedListCard({ title, body, meds }: { title: string; body: string; meds:
 function ListRow({
   title,
   caption,
+  warnings = [],
   first,
   onPress,
 }: {
   title: string;
   caption?: string;
+  /** 내 약통과 겹치는 점 (약 이름 아래에 주의 색으로) */
+  warnings?: MineLine[];
   first: boolean;
   onPress?: () => void;
 }) {
@@ -299,6 +303,13 @@ function ListRow({
             {caption}
           </ThemedText>
         )}
+        {warnings.map((w) => (
+          <ThemedText
+            key={w.text}
+            style={[styles.small, styles.rowWarning, { color: w.danger ? theme.danger : theme.caution }]}>
+            {w.text}
+          </ThemedText>
+        ))}
       </View>
       {onPress && <Icon name="chevron" size={16} color={theme.textSecondary} strokeWidth={2} />}
     </>
@@ -308,7 +319,7 @@ function ListRow({
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${title} 약 정보 보기`}
+      accessibilityLabel={[`${title} 약 정보 보기`, ...warnings.map((w) => w.text)].join(', ')}
       onPress={onPress}
       style={({ pressed }) => [rowStyle, { opacity: pressed ? 0.6 : 1 }]}>
       {content}
@@ -338,7 +349,9 @@ function PainGuide({
       const mentioned = new Set(findings.flatMap((f) => f.meds.map((m) => m.pillId)));
       const ids = new Set(g.products.map((p) => p.id));
       const same = meds.filter((m) => m.pillId && ids.has(m.pillId) && !mentioned.has(m.pillId));
-      return { findings, same };
+      // 목록 속 복합제에 함께 든 성분이 내 약통과 겹치는지도 본다 (예: 졸리민정의 디펜히드라민).
+      const combos = comboConflicts(g, meds, findings);
+      return { findings, same, combos };
     });
   }, [mine]);
 
@@ -366,6 +379,7 @@ function PainGuide({
           group={group}
           findings={conflicts[i].findings}
           same={conflicts[i].same}
+          combos={conflicts[i].combos}
           drank={drank}
         />
       ))}
@@ -405,8 +419,9 @@ function pairLines(findings: Finding[]): PairLine[] {
     const subject = names.length === 2 ? `${josa(names[0], '과', '와')} ${names[1]}` : names.join(', ');
     const all = names.length === 2 ? '둘 다' : '모두';
     const together = names.length === 2 ? '함께 먹으면' : '두 가지 이상을 함께 먹으면';
+    const kind = group ? `${group} 계열이라` : '같은 효능군이라';
     return {
-      text: `${josa(subject, '은', '는')} ${all} ${group} 계열이라 ${together} 효과와 부작용이 겹칠 수 있어요.`,
+      text: `${josa(subject, '은', '는')} ${all} ${kind} ${together} 효과와 부작용이 겹칠 수 있어요.`,
       danger: false,
     };
   });
@@ -425,18 +440,57 @@ function describePair(finding: Exclude<Finding, { kind: 'class' }>): string {
   }
 }
 
-/** 내 약통의 약과 이 계열이 겹칠 때의 주의 문장 */
-function describeMine(finding: Finding, repId: string): string {
-  const names = finding.meds.filter((m) => m.pillId !== repId).map((m) => shortName(m.name));
+/** 내 약통의 약과 이 계열(또는 목록 속 약 하나)이 겹칠 때의 주의 문장. targetId: 이 계열 쪽 약 */
+function describeMine(finding: Finding, targetId: string): string {
+  const names = finding.meds.filter((m) => m.pillId !== targetId).map((m) => shortName(m.name));
   const med = josa(names.join(', '), '과', '와');
   switch (finding.kind) {
     case 'duplicate':
       return `내 약통의 ${med} 성분(${finding.ingredients.join(', ')})이 겹쳐요`;
     case 'class':
-      return `내 약통의 ${med} 같은 계열(${finding.group})이에요`;
+      return finding.group
+        ? `내 약통의 ${med} 같은 계열(${finding.group})이에요`
+        : `내 약통의 ${med} 같은 효능군이에요`;
     case 'taboo':
       return `내 약통의 ${med} 병용금기 성분이에요`;
   }
+}
+
+/** 내 약통과 겹치는 점 한 줄 */
+type MineLine = { text: string; danger: boolean };
+
+/**
+ * 목록 속 복합제의 겹침을 계열 카드에 한 줄씩 모은다. 같은 문장은 약 수로 묶는다.
+ * 약이 하나면 약 이름을, 여럿이면 "다른 성분이 함께 든 약 N개"로 적는다 (목록이 접혀 있어도 보이게).
+ */
+function comboLines(group: GuideGroup, combos: Record<string, Finding[]>): MineLine[] {
+  const byText = new Map<string, { ids: string[]; danger: boolean }>();
+  for (const [id, findings] of Object.entries(combos)) {
+    for (const finding of findings) {
+      const text = describeMine(finding, id);
+      const entry = byText.get(text) ?? { ids: [], danger: false };
+      if (!entry.ids.includes(id)) entry.ids.push(id);
+      entry.danger ||= finding.kind === 'taboo';
+      byText.set(text, entry);
+    }
+  }
+  const lines = [...byText].map(([text, { ids, danger }]) => {
+    const pill = ids.length === 1 ? group.products.find((p) => p.id === ids[0]) : undefined;
+    const subject = pill ? shortName(pill.name) : `다른 성분이 함께 든 약 ${ids.length}개`;
+    return { text: `${josa(subject, '은', '는')} ${text}`, danger };
+  });
+  return [...lines.filter((l) => l.danger), ...lines.filter((l) => !l.danger)];
+}
+
+/** 목록 속 약 하나의 겹침 문장. 같은 문장(병용금기 성분 쌍이 여럿 등)은 한 번만, 병용금기 먼저. */
+function rowLines(findings: Finding[], pillId: string): MineLine[] {
+  const byText = new Map<string, boolean>();
+  for (const f of findings) {
+    const text = describeMine(f, pillId);
+    byText.set(text, (byText.get(text) ?? false) || f.kind === 'taboo');
+  }
+  const lines = [...byText].map(([text, danger]) => ({ text, danger }));
+  return [...lines.filter((l) => l.danger), ...lines.filter((l) => !l.danger)];
 }
 
 type NoteLine = { text: string; topics: Topic[] };
@@ -460,12 +514,15 @@ function GroupCard({
   group,
   findings,
   same,
+  combos,
   drank,
 }: {
   group: GuideGroup;
   findings: Finding[];
   /** 내 약통에 있는 이 계열의 약 중 위 findings에 나오지 않은 약 (대표 약 자체 등) */
   same: CheckedMed[];
+  /** 목록 속 복합제 id → 함께 든 성분 때문에 내 약통과 겹치는 조합 */
+  combos: Record<string, Finding[]>;
   drank: boolean;
 }) {
   const theme = useTheme();
@@ -533,6 +590,17 @@ function GroupCard({
           accessibilityRole="alert">
           <ThemedText style={[styles.warningText, { color: theme.caution }]}>
             내 약통의 {shortName(med.name)}에도 이 성분이 들어 있어요
+          </ThemedText>
+        </View>
+      ))}
+
+      {comboLines(group, combos).map((line) => (
+        <View
+          key={line.text}
+          style={[styles.warning, { backgroundColor: line.danger ? theme.dangerSoft : theme.cautionSoft }]}
+          accessibilityRole="alert">
+          <ThemedText style={[styles.warningText, { color: line.danger ? theme.danger : theme.caution }]}>
+            {line.text}
           </ThemedText>
         </View>
       ))}
@@ -605,6 +673,7 @@ function GroupCard({
                   first={i === 0}
                   title={shortName(pill.name)}
                   caption={caption || undefined}
+                  warnings={rowLines(combos[pill.id] ?? [], pill.id)}
                   onPress={() => openPill(pill.id)}
                 />
               );
@@ -802,6 +871,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     fontWeight: 600,
+  },
+  rowWarning: {
+    fontWeight: 700,
   },
   shortcut: {
     minHeight: 72,

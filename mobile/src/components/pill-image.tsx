@@ -31,7 +31,11 @@ export function PillImage({ uri, fit, placeholderSize, style }: Props) {
 
   return (
     <View style={[styles.box, style]}>
-      <ThemedText style={{ fontSize: placeholderSize, lineHeight: placeholderSize * 1.2, opacity: 0.35 }}>
+      <ThemedText
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ fontSize: placeholderSize, lineHeight: placeholderSize * 1.2, opacity: 0.35 }}>
         💊
       </ThemedText>
       {uri && ready === uri && (

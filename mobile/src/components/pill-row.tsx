@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { PillImage } from '@/components/pill-image';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { shortName } from '@/lib/cabinet';
 import type { Candidate } from '@/lib/types';
 
 type Props = {
@@ -16,13 +17,36 @@ type Props = {
 
 export function PillRow({ candidate, rank, showScore }: Props) {
   const theme = useTheme();
+  // 글자를 크게 키우면 이름(함량)과 각인이 잘리지 않게 줄을 늘린다. 기본 크기에서는 한 줄이다.
+  const { fontScale } = useWindowDimensions();
+  const nameLines = fontScale > 1.3 ? 3 : fontScale > 1 ? 2 : 1;
+  const detailLines = fontScale > 1 ? 2 : 1;
   const { pill, score } = candidate;
   const imprint = [pill.imprintFront, pill.imprintBack].filter(Boolean).join(' / ');
   const color = [pill.colorFront, pill.colorBack].filter(Boolean).join('·');
+  const percent = showScore && score >= 0.01 ? Math.round(score * 100) : undefined;
+  const imprintMatch = showScore && !!candidate.imprint;
+
+  // VoiceOver는 줄을 한 번에 읽는다: "1위, 타이레놀정500밀리그람, 각인 앞 TYLENOL, 뒤 500, 장방형, 하양, 가능성 87%, 각인 일치"
+  const imprintLabel = pill.imprintBack
+    ? `각인 앞 ${pill.imprintFront || '없음'}, 뒤 ${pill.imprintBack}`
+    : pill.imprintFront && `각인 ${pill.imprintFront}`;
+  const label = [
+    rank !== undefined && `${rank}위`,
+    shortName(pill.name),
+    imprintLabel,
+    pill.shape,
+    color,
+    percent !== undefined && `가능성 ${percent}%`,
+    imprintMatch && '각인 일치',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   return (
     <Pressable
       accessibilityRole="link"
+      accessibilityLabel={label}
       onPress={() => router.push({ pathname: '/pill/[id]', params: { id: pill.id } })}
       style={({ pressed }) => [
         styles.row,
@@ -42,20 +66,20 @@ export function PillRow({ candidate, rank, showScore }: Props) {
         style={[styles.thumb, { backgroundColor: theme.background }]}
       />
       <View style={styles.body}>
-        <ThemedText type="smallBold" numberOfLines={1}>
+        <ThemedText type="smallBold" numberOfLines={nameLines}>
           {pill.name}
         </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+        <ThemedText type="small" themeColor="textSecondary" numberOfLines={detailLines}>
           {[imprint && `각인 ${imprint}`, pill.shape, color].filter(Boolean).join(' · ')}
         </ThemedText>
       </View>
       <View style={styles.side}>
-        {showScore && score >= 0.01 && (
+        {percent !== undefined && (
           <ThemedText type="smallBold" style={{ color: theme.accent }}>
-            {Math.round(score * 100)}%
+            {percent}%
           </ThemedText>
         )}
-        {showScore && candidate.imprint && (
+        {imprintMatch && (
           <View style={[styles.badge, { backgroundColor: theme.accentSoft }]}>
             <ThemedText style={[styles.badgeText, { color: theme.accent }]}>각인 일치</ThemedText>
           </View>

@@ -185,15 +185,50 @@ def to_app_row(item: dict) -> list | None:
     if not (33 <= lat <= 39 and 124 <= lon <= 132):
         return None
     name, address, tel = (" ".join(item.get(k, "").split()) for k in ("dutyName", "dutyAddr", "dutyTel1"))
-    return [name, address, tel, round(lat * 1e5), round(lon * 1e5), hours(item)]
+    return [name, address, clean_tel(tel), round(lat * 1e5), round(lon * 1e5), hours(item)]
 
 
-def build(items: list[dict]) -> None:
+def clean_tel(tel: str) -> str:
+    """걸 수 있는 첫 번호만 남긴다. "031-8015-5105,7" → "031-8015-5105", "031)5173-0405" → "031-5173-0405".
+    "031-000-0000"처럼 자리만 채운 번호나 너무 짧은 값은 빈칸으로.
+    앱(mobile/src/lib/pharmacies.ts의 cleanTel)도 같은 규칙으로 한 번 더 거른다."""
+    first = re.split(r"[,~/(]", tel)[0]
+    groups = [g for g in re.split(r"[^0-9]+", first) if g]
+    # "031-02-371-0052"처럼 지역번호가 두 번 붙었으면 앞의 것을 뺀다 (네 마디 이상일 때만).
+    while len(groups) > 3 and groups[0].startswith("0") and re.match(r"0[1-9]", groups[1]):
+        groups.pop(0)
+    digits = "".join(groups)
+    if len(digits) < 7 or len(digits) > 12:
+        return ""
+    # 지역번호(02, 0xx) 뒤가 모두 0이거나, "052-000-0001"처럼 가운데 마디가 모두 0이면 자리표시 번호다.
+    rest = digits[2:] if digits.startswith("02") else digits[3:] if digits.startswith("0") else digits
+    if set(rest) <= {"0"} or (len(groups) >= 3 and set(groups[1]) == {"0"}):
+        return ""
+    return "-".join(groups)
+
+
+def merge_duplicates(rows: list[list]) -> list[list]:
+    """이름과 주소가 같은 약국은 한 줄로 합친다. 영업시간 칸이 더 많이 찬 줄을 남기고,
+    그 줄에 전화가 없으면 다른 줄의 전화를 쓴다. 순서는 처음 나온 자리를 따른다."""
+    groups: dict[tuple[str, str], list[list]] = {}
+    for row in rows:
+        groups.setdefault((row[0], row[1]), []).append(row)
+    merged = []
+    for same in groups.values():
+        best = list(max(same, key=lambda r: (sum(1 for d in r[5].split(",") if d), bool(r[2]))))
+        if not best[2]:
+            best[2] = next((r[2] for r in same if r[2]), "")
+        merged.append(best)
+    return merged
+
+
+def build(items: list[dict], fetched_on: dt.date) -> None:
     herbal = [i for i in items if is_herbal(i.get("dutyName", ""))]
-    rows = [r for r in (to_app_row(i) for i in items if not is_herbal(i.get("dutyName", ""))) if r]
+    found = [r for r in (to_app_row(i) for i in items if not is_herbal(i.get("dutyName", ""))) if r]
+    rows = merge_duplicates(found)
     holidays = json.loads(HOLIDAYS_RAW.read_text(encoding="utf-8")) if HOLIDAYS_RAW.exists() else []
     data = {
-        "source": f"국립중앙의료원 전국 약국 정보 ({dt.date.today().isoformat()} 기준)",
+        "source": f"국립중앙의료원 전국 약국 정보 ({fetched_on.isoformat()} 기준)",
         "holidays": holidays,
         "pharmacies": rows,
     }
@@ -201,7 +236,7 @@ def build(items: list[dict]) -> None:
     size = APP_OUT.stat().st_size / 1024 / 1024
     print(
         f"앱 데이터: {APP_OUT.relative_to(ROOT)} ({len(rows)}곳, 한약국 {len(herbal)}곳"
-        f"·좌표 없는 {len(items) - len(herbal) - len(rows)}곳 제외, {size:.1f}MB)"
+        f"·좌표 없는 {len(items) - len(herbal) - len(found)}곳 제외, 겹친 {len(found) - len(rows)}줄 합침, {size:.1f}MB)"
     )
 
 
@@ -211,12 +246,15 @@ def main() -> None:
     args = parser.parse_args()
     if args.from_raw:
         items = json.loads(RAW.read_text(encoding="utf-8"))
+        # 기준일은 원본을 받은 날이다.
+        fetched_on = dt.date.fromtimestamp(RAW.stat().st_mtime)
     else:
         try:
             items = download()
         except RuntimeError as err:
             sys.exit(str(err))
-    build(items)
+        fetched_on = dt.date.today()
+    build(items, fetched_on)
 
 
 if __name__ == "__main__":
