@@ -9,7 +9,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 | 이름 (30자) | 알록 - 알약 검색, 복약 알림, 약국 찾기 |
 | 부제 (30자) | 이 약 뭐지? 사진·각인으로 찾아보세요 |
 | 카테고리 | 의료 (보조: 건강 및 피트니스) |
-| 연령 등급 | 4+ (설문에서 의료·치료 정보 "드물게/경미하게" 선택 시 등급이 바뀔 수 있으니 결과 그대로 둔다) |
+| 연령 등급 | 16+ (설문 답: 앱 내 제어·제공 기능 9개는 모두 "아니요", 의료 또는 치료 정보 "빈번", 건강 또는 웰빙 주제 "예", 그 밖의 항목은 "없음". 약 정보가 핵심 기능이므로 등급을 낮추려고 답을 바꾸지 않는다) |
 | 저작권 | 2026 신호진 |
 | 지원 URL | https://hogenny.github.io/pill-finder/ |
 | 개인정보 처리방침 URL | https://hogenny.github.io/pill-finder/privacy/ |
@@ -34,7 +34,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 ■ 사진 한 장으로 알약 찾기
 - 알약 한 알을 밝은 곳에 놓고 찍으면 가능성이 높은 후보를 보여 드려요.
 - 사진 인식은 기기 안에서 이루어지고, 사진은 서버로 보내지 않아요.
-- 지금은 189종을 알아봐요. 처음 보는 약은 비슷한 다른 약으로 나올 수 있으니 각인과 모양을 꼭 함께 확인해 주세요.
+- 지금은 904종을 알아봐요. 처음 보는 약은 비슷한 다른 약으로 나올 수 있으니 각인과 모양을 꼭 함께 확인해 주세요.
 
 
 ■ 사진이 없어도 모양·색·각인으로
@@ -114,7 +114,9 @@ Apple은 이름·부제·키워드를 합쳐서 검색에 쓴다. 이름과 부�
 
 ## 스크린샷 (6.9인치, 1320×2868)
 
-`store/screenshots/` 의 01~06을 순서대로 올린다. 6.9인치만 올리면 작은 화면 크기는 Apple이 줄여서 쓴다.
+`store/screenshots/` 의 01~06을 6.9인치 칸에 순서대로 올린다. 6.9인치만 올리면 작은 화면 크기는 Apple이 줄여서 쓴다.
+
+칸마다 받는 크기가 달라서 다른 칸에 올리면 "파일 크기가 유효하지 않습니다"가 뜬다. 6.3인치 칸(한국어 화면에서는 "15.5cm 또는 15.9cm 디스플레이")에는 `store/screenshots-6.3/` (1206×2622)을 올린다. 둘 다 `store/make-screenshots.py`가 만든다.
 
 ## 앱 심사 정보
 
@@ -125,7 +127,7 @@ Apple은 이름·부제·키워드를 합쳐서 검색에 쓴다. 이름과 부�
 ```
 Alrok helps users identify pills and manage their medications. All features work without signing in.
 
-- Photo search: tap the camera button and take or choose a photo of a single pill. Recognition runs on-device with a Core ML model; photos are not uploaded. It currently recognizes 189 pills, so the results screen also offers search by shape, color and imprint.
+- Photo search: tap the camera button and take or choose a photo of a single pill. Recognition runs on-device with a Core ML model; photos are not uploaded. It currently recognizes 904 pills, so the results screen also offers search by shape, color and imprint.
 - Search by imprint/shape/color: Home > "모양·색·각인".
 - Interaction check: Home > "같이 먹어도 될까?" uses the Korean MFDS DUR data.
 - Nearby pharmacies: the 약국 tab uses location only while the app is in use. Pharmacy data covers South Korea only, so outside Korea the list shows distant pharmacies.
@@ -149,6 +151,7 @@ Alrok is an information and reminder tool. It does not diagnose, prescribe, sell
 | 수집 항목 | 언제 | 사용자와 연결 | 추적 | 목적 |
 | :--- | :--- | :--- | :--- | :--- |
 | 건강 및 피트니스 > 건강 (내 약통·복약 알림) | 로그인해 백업할 때만 | 예 | 아니요 | 앱 기능 |
+| 연락처 정보 > 이름 (닉네임. Apple·카카오 이름이 처음에 채워진다) | 로그인할 때 | 예 | 아니요 | 앱 기능 |
 | 연락처 정보 > 이메일 주소 | 로그인할 때 | 예 | 아니요 | 앱 기능 |
 | 식별자 > 사용자 ID | 로그인할 때 | 예 | 아니요 | 앱 기능 |
 

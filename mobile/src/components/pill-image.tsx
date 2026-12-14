@@ -1,7 +1,9 @@
 import { Image } from 'expo-image';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { loadImage } from '@/lib/image-queue';
 
 type Props = {
   uri?: string;
@@ -13,16 +15,26 @@ type Props = {
 };
 
 /**
- * 식약처 제품 사진. 사진 서버가 느려서 처음 받을 때 몇 초 걸리므로,
- * 사진이 뜨기 전까지는 밑에 깔아 둔 알약 그림이 보이게 한다.
+ * 식약처 제품 사진. 사진 서버가 느리고 한꺼번에 많이 요청하면 막히므로 image-queue로 차례대로 받아 두고,
+ * 받은 뒤에 캐시에서 그린다. 사진이 뜨기 전까지는 밑에 깔아 둔 알약 그림이 보이게 한다.
  */
 export function PillImage({ uri, fit, placeholderSize, style }: Props) {
+  // 어느 사진을 받았는지 함께 저장해서, 사진이 바뀌면 이전 사진 대신 알약 그림을 보여 준다.
+  const [ready, setReady] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!uri) return;
+    return loadImage(uri, (ok) => {
+      if (ok) setReady(uri);
+    });
+  }, [uri]);
+
   return (
     <View style={[styles.box, style]}>
       <ThemedText style={{ fontSize: placeholderSize, lineHeight: placeholderSize * 1.2, opacity: 0.35 }}>
         💊
       </ThemedText>
-      {uri && (
+      {uri && ready === uri && (
         <Image
           source={{ uri }}
           style={StyleSheet.absoluteFill}
