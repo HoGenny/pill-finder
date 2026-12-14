@@ -8,9 +8,9 @@ import { TabScreen } from '@/components/tab-screen';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
 import { refreshLocation, requestLocation, useLocation } from '@/lib/location';
+import { describeNearby } from '@/lib/pharmacy-distance';
 import {
   closest,
-  describe,
   hasPharmacyData,
   isCovered,
   nearby,
@@ -102,6 +102,19 @@ export default function PharmacyScreen() {
         onAction={() => Linking.openSettings()}
       />
     );
+  } else if (location.status === 'servicesOff') {
+    body = (
+      <Message
+        title="위치 서비스가 꺼져 있어요"
+        text={
+          Platform.OS === 'ios'
+            ? "설정의 '개인정보 보호 및 보안 > 위치 서비스'를 켜면 가까운 약국을 찾아 드려요."
+            : '기기 설정에서 위치를 켜면 가까운 약국을 찾아 드려요.'
+        }
+        action="설정 열기"
+        onAction={() => Linking.openSettings()}
+      />
+    );
   } else if (location.status === 'unavailable') {
     body = (
       <Message
@@ -114,20 +127,38 @@ export default function PharmacyScreen() {
   } else if (!location.coords) {
     body = <Message title="내 위치를 찾고 있어요" text="잠시만 기다려 주세요." />;
   } else {
-    body = <Nearest lat={location.coords.lat} lon={location.coords.lon} openRequest={open} />;
+    body = (
+      <Nearest
+        lat={location.coords.lat}
+        lon={location.coords.lon}
+        approximate={location.approximate}
+        openRequest={open}
+      />
+    );
   }
 
   return <TabScreen title="내 주변 약국">{body}</TabScreen>;
 }
 
-function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequest?: string }) {
+function Nearest({
+  lat,
+  lon,
+  approximate,
+  openRequest,
+}: {
+  lat: number;
+  lon: number;
+  /** '정확한 위치'가 꺼져 있어 위치가 몇 km까지 어긋날 수 있다 → 거리를 대략으로만 보여 준다. */
+  approximate: boolean;
+  openRequest?: string;
+}) {
   const theme = useTheme();
   const now = useNow();
   const map = useRef<MapView>(null);
   const [filters, setFilters] = useState<Filter[]>(openRequest ? ['open'] : []);
   const [selected, setSelected] = useState<number | null>(null);
   const [shown, setShown] = useState(PAGE);
-  // 50km 안에 약국이 하나도 없으면 약국 정보가 없는 곳(한국 밖)이다.
+  // COVERAGE_RADIUS(80km) 안에 약국이 하나도 없으면 약국 정보가 없는 곳(한국 밖)이다.
   const covered = useMemo(() => isCovered(lat, lon), [lat, lon]);
   // 5km 안에서 켠 필터에 맞는 약국 전부 (가까운 순).
   const inRadius = useMemo(
@@ -210,6 +241,7 @@ function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequ
 
   return (
     <>
+      {approximate && <ApproximateNotice />}
       <View style={styles.filters}>
         {FILTERS.map(({ key, label }) => {
           const on = filters.includes(key);
@@ -248,7 +280,7 @@ function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequ
                 key={item.pharmacy.id}
                 coordinate={{ latitude: item.pharmacy.lat, longitude: item.pharmacy.lon }}
                 title={item.pharmacy.name}
-                description={describe(item)}
+                description={describeNearby(item, approximate)}
                 pinColor={on ? theme.accent : theme.textSecondary}
                 onPress={() => setSelected(item.pharmacy.id)}
               />
@@ -276,6 +308,7 @@ function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequ
             <Row
               key={item.pharmacy.id}
               item={item}
+              approximate={approximate}
               selected={item.pharmacy.id === selected}
               onPress={() => select(item)}
             />
@@ -303,7 +336,17 @@ function Nearest({ lat, lon, openRequest }: { lat: number; lon: number; openRequ
   );
 }
 
-function Row({ item, selected, onPress }: { item: Nearby; selected: boolean; onPress: () => void }) {
+function Row({
+  item,
+  approximate,
+  selected,
+  onPress,
+}: {
+  item: Nearby;
+  approximate: boolean;
+  selected: boolean;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   const { pharmacy, status } = item;
   const tag = status.open
@@ -312,30 +355,35 @@ function Row({ item, selected, onPress }: { item: Nearby; selected: boolean; onP
       : { label: '영업 중', color: theme.safe }
     : null;
 
+  // 펼치기(약국 정보)와 길찾기·전화 버튼을 형제로 둔다. 버튼을 감싼 Pressable은 iOS VoiceOver에서 하나로 묶여 버튼에 닿을 수 없다.
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: selected }}
-      onPress={onPress}
+    <View
       style={[
         styles.row,
         { backgroundColor: theme.backgroundElement, borderColor: selected ? theme.accent : 'transparent' },
       ]}>
       <View style={styles.rowMain}>
-        <View style={[styles.rowIcon, { backgroundColor: theme.accentSoft }]}>
-          <Icon name="pin" color={theme.accent} />
-        </View>
-        <View style={styles.rowText}>
-          <ThemedText numberOfLines={1} style={styles.rowName}>
-            {pharmacy.name}
-          </ThemedText>
-          <ThemedText numberOfLines={1} themeColor="textSecondary" style={styles.rowSub}>
-            {describe(item)}
-            {tag && (
-              <ThemedText style={[styles.rowSub, styles.rowTag, { color: tag.color }]}> · {tag.label}</ThemedText>
-            )}
-          </ThemedText>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: selected }}
+          accessibilityHint={selected ? '주소와 전화번호를 접어요' : '주소와 전화번호를 펼쳐요'}
+          onPress={onPress}
+          style={styles.rowInfo}>
+          <View style={[styles.rowIcon, { backgroundColor: theme.accentSoft }]}>
+            <Icon name="pin" color={theme.accent} />
+          </View>
+          <View style={styles.rowText}>
+            <ThemedText numberOfLines={1} style={styles.rowName}>
+              {pharmacy.name}
+            </ThemedText>
+            <ThemedText numberOfLines={1} themeColor="textSecondary" style={styles.rowSub}>
+              {describeNearby(item, approximate)}
+              {tag && (
+                <ThemedText style={[styles.rowSub, styles.rowTag, { color: tag.color }]}> · {tag.label}</ThemedText>
+              )}
+            </ThemedText>
+          </View>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${pharmacy.name} 길찾기`}
@@ -356,6 +404,7 @@ function Row({ item, selected, onPress }: { item: Nearby; selected: boolean; onP
           {pharmacy.tel ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={`${pharmacy.name} 전화 ${pharmacy.tel}`}
               onPress={() => call(pharmacy.tel)}
               hitSlop={6}
               style={({ pressed }) => [
@@ -368,7 +417,26 @@ function Row({ item, selected, onPress }: { item: Nearby; selected: boolean; onP
           ) : null}
         </View>
       )}
-    </Pressable>
+    </View>
+  );
+}
+
+/** '정확한 위치'가 꺼져 있을 때 목록 위에 띄우는 안내 */
+function ApproximateNotice() {
+  const theme = useTheme();
+  return (
+    <View style={[styles.notice, { backgroundColor: theme.warningBackground }]}>
+      <ThemedText style={[styles.noticeText, { color: theme.warningText }]}>
+        정확한 위치가 꺼져 있어 거리와 가까운 순서가 정확하지 않아요.
+      </ThemedText>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => Linking.openSettings()}
+        hitSlop={6}
+        style={({ pressed }) => [styles.noticeButton, { borderColor: theme.warningText, opacity: pressed ? 0.6 : 1 }]}>
+        <ThemedText style={[styles.smallButtonText, { color: theme.warningText }]}>설정 열기</ThemedText>
+      </Pressable>
+    </View>
   );
 }
 
@@ -444,6 +512,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  // 줄 왼쪽 여백(row의 paddingLeft)과 위아래까지 눌리게 넓힌다.
+  rowInfo: {
+    flex: 1,
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginLeft: -14,
+    paddingLeft: 14,
   },
   rowIcon: {
     width: 44,
@@ -523,6 +601,23 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 16,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notice: {
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
+    alignItems: 'flex-start',
+  },
+  noticeText: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  noticeButton: {
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
     justifyContent: 'center',
   },
   footnote: {

@@ -1,34 +1,47 @@
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
+import { NotificationsOffNotice, useNotificationsOff } from '@/components/notifications-off';
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
-import { groupSummary, useCabinet } from '@/lib/cabinet';
+import { cabinet, groupSummary, useCabinet } from '@/lib/cabinet';
 import { rescheduleAll } from '@/lib/notifications';
-import { dosesOn, markTaken, useReminders } from '@/lib/reminders';
+import {
+  doseDayNow,
+  dosesOn,
+  hasLiveReminder,
+  markTaken,
+  NIGHT_END_HOUR,
+  reminderStore,
+  unmarkTaken,
+  useReminders,
+  type DoseSlot,
+} from '@/lib/reminders';
 import { dayKey } from '@/lib/store';
 
 /**
- * 오늘 날짜 "YYYY-MM-DD". 탭 화면은 계속 떠 있어서, 자정이 지나거나 앱으로 돌아올 때 다시 맞춘다.
- * 두 번째 값을 부르면 지금 날짜로 바로 맞춘다.
+ * 지금 시각(ms). 탭 화면은 계속 떠 있어서, 자정과 새벽 4시(새벽 자기 전 약이 전날 몫에서 끝나는 때)가 지나거나
+ * 앱으로 돌아올 때 다시 맞춘다. 두 번째 값을 부르면 지금 시각으로 바로 맞춘다.
  */
-export function useToday(): [string, () => void] {
-  const [today, setToday] = useState(() => dayKey(new Date()));
-  const refresh = useCallback(() => setToday(dayKey(new Date())), []);
+function useClock(): [number, () => void] {
+  const [now, setNow] = useState(() => Date.now());
+  const refresh = useCallback(() => setNow(Date.now()), []);
   useEffect(() => {
-    // 자정 1초 뒤에 맞추고 다음 자정을 다시 건다.
+    // 다음 자정 또는 새벽 4시 1초 뒤에 맞추고 그다음 때를 다시 건다.
     let timer: ReturnType<typeof setTimeout>;
     const arm = () => {
       const now = new Date();
       const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const nightEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), NIGHT_END_HOUR);
+      const next = nightEnd > now ? nightEnd : midnight;
       timer = setTimeout(
         () => {
           refresh();
           arm();
         },
-        midnight.getTime() - now.getTime() + 1000,
+        next.getTime() - now.getTime() + 1000,
       );
     };
     arm();
@@ -40,29 +53,57 @@ export function useToday(): [string, () => void] {
       sub.remove();
     };
   }, [refresh]);
-  return [today, refresh];
+  return [now, refresh];
 }
 
-/** 오늘 먹을 때(아침·점심·저녁…)와 먹었는지. withAction이면 "○○ 약 먹었어요" 버튼도 보여 준다. */
+/**
+ * 오늘 날짜 "YYYY-MM-DD". 탭 화면은 계속 떠 있어서, 자정이 지나거나 앱으로 돌아올 때 다시 맞춘다.
+ * 두 번째 값을 부르면 지금 날짜로 바로 맞춘다.
+ */
+export function useToday(): [string, () => void] {
+  const [now, refresh] = useClock();
+  return [dayKey(new Date(now)), refresh];
+}
+
+/**
+ * 오늘 먹을 때(아침·점심·저녁…)와 먹었는지. withAction이면 "○○ 약 먹었어요" 버튼을 보여 주고,
+ * 칸을 눌러 먹었다는 표시를 넣거나 뺄 수 있다 (잘못 누른 것을 되돌릴 수 있게).
+ */
 export function TodayCard({ withAction = false }: { withAction?: boolean }) {
   const theme = useTheme();
   const groups = useCabinet();
   const state = useReminders();
-  const [today, refreshToday] = useToday();
-  const doses = dosesOn(state, today);
+  const [now, refreshClock] = useClock();
+  // 새벽에는 어젯밤 몫의 새벽 자기 전 약이 남아 있으면 어제 칸을 보여 준다.
+  const day = doseDayNow(state, groups, new Date(now));
+  const doses = dosesOn(state, day, groups);
   const next = doses.find((d) => !d.done);
   const activeIds = new Set(doses.flatMap((d) => d.groupIds));
   const meds = groups.filter((g) => activeIds.has(g.id)).flatMap((g) => g.meds);
+  const notificationsOff = useNotificationsOff() && hasLiveReminder(state, groups, dayKey(new Date(now)));
 
-  const take = async () => {
-    if (!next) return;
-    // 누른 때 날짜가 이미 바뀌었으면 어제 칸에 적지 않고, 오늘 화면으로 다시 그린다.
-    if (dayKey(new Date()) !== today) {
-      refreshToday();
-      return;
+  // 두 번 눌러 다음 때까지 표시되지 않게, 하나가 끝날 때까지 다른 누름은 무시한다.
+  const busyRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+
+  const toggle = async (dose: DoseSlot, done: boolean) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      // 누른 때 날짜가 이미 바뀌었으면 지난 칸에 적지 않고, 지금 날짜로 다시 그린다.
+      if (doseDayNow(reminderStore.get(), cabinet.get(), new Date()) !== day) {
+        refreshClock();
+        return;
+      }
+      if (done) await markTaken(day, dose.key, dose.groupIds);
+      else await unmarkTaken(day, dose.key, dose.groupIds);
+      // 먹었으면 그때 알림을 빼고, 되돌렸으면 아직 오지 않은 알림을 다시 잡는다.
+      await rescheduleAll();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
-    await markTaken(today, next.key, next.groupIds);
-    await rescheduleAll();
   };
 
   return (
@@ -90,40 +131,55 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
         <View style={styles.slots}>
           {doses.map((dose) => {
             const isNext = dose === next;
-            const state = dose.done ? '완료' : isNext ? '다음' : undefined;
+            const label = dose.done ? '완료' : isNext ? '다음' : undefined;
             return (
-              <View
+              <Pressable
                 key={dose.key}
-                accessibilityLabel={`${dose.label} ${dose.time}${state ? ` ${state}` : ''}`}
-                style={[
+                accessibilityRole={withAction ? 'button' : undefined}
+                accessibilityLabel={`${dose.label} ${dose.time}${label ? ` ${label}` : ''}`}
+                accessibilityHint={
+                  withAction ? (dose.done ? '먹었다는 표시를 지워요' : '먹었다고 표시해요') : undefined
+                }
+                accessibilityState={withAction ? { checked: dose.done, disabled: busy } : undefined}
+                // 오늘 화면(홈)의 카드는 보기만 한다. disabled를 주면 보이스오버가 "흐리게"로 읽어서 누르기만 뺀다.
+                disabled={withAction ? busy : undefined}
+                onPress={withAction ? () => toggle(dose, !dose.done) : undefined}
+                style={({ pressed }) => [
                   styles.slot,
                   dose.done
                     ? { backgroundColor: theme.accentSoft }
                     : isNext
                       ? { backgroundColor: theme.backgroundElement, borderWidth: 2, borderColor: theme.accent }
                       : { backgroundColor: theme.background },
+                  { opacity: pressed && withAction ? 0.6 : 1 },
                 ]}>
                 <ThemedText
                   style={[
                     styles.slotLabel,
                     { color: dose.done || isNext ? theme.accent : theme.textSecondary, fontWeight: isNext ? 700 : 500 },
                   ]}>
-                  {state ? `${dose.label} · ${state}` : dose.label}
+                  {label ? `${dose.label} · ${label}` : dose.label}
                 </ThemedText>
                 <ThemedText style={[styles.slotTime, { color: dose.done ? theme.accent : theme.text }]}>
                   {dose.time}
                 </ThemedText>
-              </View>
+              </Pressable>
             );
           })}
         </View>
       )}
 
+      {notificationsOff && <NotificationsOffNotice />}
+
       {withAction && next && (
         <Pressable
           accessibilityRole="button"
-          onPress={take}
-          style={({ pressed }) => [styles.action, { backgroundColor: theme.accentSoft, opacity: pressed ? 0.7 : 1 }]}>
+          disabled={busy}
+          onPress={() => toggle(next, true)}
+          style={({ pressed }) => [
+            styles.action,
+            { backgroundColor: theme.accentSoft, opacity: pressed || busy ? 0.7 : 1 },
+          ]}>
           <Icon name="check" size={20} color={theme.accent} strokeWidth={2.2} />
           <ThemedText style={[styles.actionLabel, { color: theme.accent }]}>{next.label} 약 먹었어요</ThemedText>
         </Pressable>
@@ -131,6 +187,11 @@ export function TodayCard({ withAction = false }: { withAction?: boolean }) {
       {withAction && doses.length > 0 && !next && (
         <ThemedText themeColor="textSecondary" style={styles.allDone}>
           오늘 약을 모두 먹었어요
+        </ThemedText>
+      )}
+      {withAction && doses.length > 0 && (
+        <ThemedText themeColor="textSecondary" style={styles.hint}>
+          칸을 누르면 먹었다는 표시를 넣거나 뺄 수 있어요
         </ThemedText>
       )}
     </View>
@@ -208,6 +269,11 @@ const styles = StyleSheet.create({
   allDone: {
     fontSize: 13,
     lineHeight: 19,
+    textAlign: 'center',
+  },
+  hint: {
+    fontSize: 12,
+    lineHeight: 17,
     textAlign: 'center',
   },
 });

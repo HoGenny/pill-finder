@@ -67,6 +67,13 @@ OTHER_USE = re.compile(r"콧물|코막힘|멀미|순환장애|이명|어지러�
 # 진통 성분 계열. 약 하나에 여러 개가 있으면 앞의 것으로 묶는다. 어느 계열도 아닌 약은 주성분 조합으로 묶는다.
 FAMILIES = ["아세트아미노펜", "이부프로펜", "덱시부프로펜", "나프록센", "아스피린", "클로닉신", "이소프로필안티피린", "에텐자미드"]
 TOPIC_LIMIT = 3  # 성분 묶음마다 주제별 문장 수
+# 수출 전용으로 허가된 약 (이름에 '(수출용)'). 국내에서는 팔지 않으므로 약 목록에서 뺀다.
+# '(수출명: …)'은 국내에서도 파는 약이 수출할 때 쓰는 다른 이름이라 남긴다.
+EXPORT_ONLY = re.compile(r"수출용")
+
+
+def export_only(name: str | None) -> bool:
+    return bool(EXPORT_ONLY.search(name or ""))
 
 
 def fetch_all(key: str) -> list[dict]:
@@ -176,6 +183,8 @@ def build(raw: list[dict]) -> dict:
 
         if not pill.get("otc", "").startswith("일반"):
             continue  # 증상 안내에는 처방 없이 사는 일반의약품만
+        if export_only(pill.get("name")) or export_only(item.get("itemName")):
+            continue  # 국내에서 팔지 않는 수출용 약은 목록에 넣지 않는다
         product = products.get(seq)
         if not product or not product[0]:
             continue  # 주성분을 모르면 묶을 수 없다

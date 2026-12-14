@@ -10,6 +10,14 @@ import type { Pill } from '@/lib/types';
 
 const MAX_RESULTS = 30;
 
+// 약 이름 비교용 글자. 글자 입력마다 2만 5천 종의 이름을 다시 다듬지 않게 처음 검색할 때 한 번만 만든다.
+let nameKeys: string[] | null = null;
+
+function nameKeysOf(): string[] {
+  nameKeys ??= pills.map((pill) => nameKey(pill.name));
+  return nameKeys;
+}
+
 type Props = {
   placeholder: string;
   onPick: (pill: Pill) => void;
@@ -26,9 +34,10 @@ export function PillSearch({ placeholder, onPick, autoFocus, empty }: Props) {
   const results = useMemo(() => {
     const key = nameKey(query);
     if (key.length < 2) return [];
+    const keys = nameKeysOf();
     const found: Pill[] = [];
-    for (const pill of pills) {
-      if (nameKey(pill.name).includes(key)) found.push(pill);
+    for (let i = 0; i < pills.length; i++) {
+      if (keys[i].includes(key)) found.push(pills[i]);
       if (found.length >= MAX_RESULTS) break;
     }
     return found;

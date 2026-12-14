@@ -1,14 +1,23 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { Icon, type IconName } from '@/components/icon';
 import { TabScreen } from '@/components/tab-screen';
 import { ThemedText } from '@/components/themed-text';
-import { TodayCard } from '@/components/today-card';
+import { TodayCard, useToday } from '@/components/today-card';
 import { useTheme } from '@/hooks/use-theme';
 import { useCabinet } from '@/lib/cabinet';
 import { useHistory, type HistoryItem } from '@/lib/history';
-import { lotsText, RECALL_SOURCE, recallMatches, useRecalls, wholeRecall } from '@/lib/recalls';
+import {
+  lotsText,
+  RECALL_CHECK_NAME,
+  RECALL_CHECK_URL,
+  RECALL_SOURCE,
+  recallFreshness,
+  recallMatches,
+  useRecalls,
+  wholeRecall,
+} from '@/lib/recalls';
 import { dayKey } from '@/lib/store';
 
 const ICONS: Record<HistoryItem['kind'], IconName> = {
@@ -31,30 +40,89 @@ function when(iso: string): string {
   return `${date.getMonth() + 1}월 ${date.getDate()}일 ${time}`;
 }
 
+/** "12월 14일", 올해가 아니면 "2025년 12월 14일" */
+function dateText(date: Date): string {
+  const day = `${date.getMonth() + 1}월 ${date.getDate()}일`;
+  return date.getFullYear() === new Date().getFullYear() ? day : `${date.getFullYear()}년 ${day}`;
+}
+
+/** 회수 목록을 직접 확인할 수 있는 식약처 사이트 */
+function CheckYourself() {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`${RECALL_CHECK_NAME}에서 직접 확인하기`}
+      onPress={() => Linking.openURL(RECALL_CHECK_URL).catch(() => {})}
+      hitSlop={8}
+      style={({ pressed }) => [styles.link, { opacity: pressed ? 0.6 : 1 }]}>
+      <ThemedText style={[styles.small, styles.linkText, { color: theme.accent }]}>
+        {RECALL_CHECK_NAME}에서 직접 확인하기
+      </ThemedText>
+    </Pressable>
+  );
+}
+
 function RecallCard() {
   const theme = useTheme();
   const groups = useCabinet();
   const state = useRecalls();
+  const [today] = useToday();
   const matches = recallMatches(groups, state.recalls);
-  const checked = state.checkedAt ? `${when(state.checkedAt)} 확인` : null;
+  // 받은 시각이 아니라 목록을 만든 날로 본다. Actions가 멈추면 앱은 같은 옛 목록을 계속 받기 때문이다.
+  const freshness = recallFreshness(state.updated, today);
+  const listed = freshness.status === 'unknown' ? null : `목록 기준 ${dateText(freshness.listedAt)}`;
+  // 목록이 오래됐거나 만든 날을 모르면, 최근 회수가 빠졌을 수 있어 "없어요"라고 하지 않는다.
+  const outdated =
+    freshness.status === 'stale'
+      ? `회수 목록이 ${freshness.days}일째 갱신되지 않았어요`
+      : freshness.status === 'unknown'
+        ? '회수 목록의 기준 날짜를 알 수 없어요'
+        : null;
 
   if (matches.length === 0) {
     const ready = !!state.checkedAt;
+    // 초록(해당 없음)은 목록이 최근 것일 때만. 오래된 목록은 경고색이 아닌 무채색으로 둔다.
+    const tone = !ready
+      ? { soft: theme.accentSoft, color: theme.accent }
+      : outdated
+        ? { soft: theme.background, color: theme.textSecondary }
+        : { soft: theme.safeSoft, color: theme.safe };
     return (
       <View style={[styles.card, styles.recall, { backgroundColor: theme.backgroundElement }]}>
-        <View style={[styles.icon, { backgroundColor: ready ? theme.safeSoft : theme.accentSoft }]}>
-          <Icon name="shield" color={ready ? theme.safe : theme.accent} />
+        <View style={[styles.icon, { backgroundColor: tone.soft }]}>
+          <Icon name="shield" color={tone.color} />
         </View>
         <View style={styles.text}>
           <ThemedText themeColor="textSecondary" style={styles.caption}>
             회수·판매중지
           </ThemedText>
-          <ThemedText style={styles.title}>
-            {ready ? '내 약통에 해당하는 약이 없어요' : '회수 정보를 아직 받지 못했어요'}
-          </ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.small}>
-            {ready ? `${RECALL_SOURCE} · 최근 2년 · 매일 확인 · ${checked}` : '인터넷에 연결되면 확인해 드릴게요'}
-          </ThemedText>
+          {!ready ? (
+            <>
+              <ThemedText style={styles.title}>회수 정보를 아직 받지 못했어요</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.small}>
+                인터넷에 연결되면 확인해 드릴게요
+              </ThemedText>
+            </>
+          ) : outdated ? (
+            <>
+              <ThemedText style={styles.title}>{outdated}</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.small}>
+                {[listed, '최근 회수 공지가 빠져 있을 수 있어요'].filter(Boolean).join(' · ')}
+              </ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.small}>
+                {RECALL_SOURCE}
+              </ThemedText>
+              <CheckYourself />
+            </>
+          ) : (
+            <>
+              <ThemedText style={styles.title}>내 약통에 해당하는 약이 없어요</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.small}>
+                {RECALL_SOURCE} · 최근 2년 · {listed}
+              </ThemedText>
+            </>
+          )}
         </View>
       </View>
     );
@@ -102,8 +170,16 @@ function RecallCard() {
       ))}
       <ThemedText themeColor="textSecondary" style={styles.small}>
         가진 약 포장의 제조번호가 대상이면 먹지 말고, 약국이나 처방받은 곳에 문의하세요. 2년이 지난 회수는 빼고 보여
-        줘요. {RECALL_SOURCE} · {checked}
+        줘요. {[RECALL_SOURCE, listed].filter(Boolean).join(' · ')}
       </ThemedText>
+      {outdated && (
+        <>
+          <ThemedText style={[styles.small, { fontWeight: 700 }]}>
+            {outdated}. 최근 회수 공지가 빠져 있을 수 있어요.
+          </ThemedText>
+          <CheckYourself />
+        </>
+      )}
     </View>
   );
 }
@@ -210,6 +286,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  link: {
+    alignSelf: 'flex-start',
+    paddingTop: 4,
+  },
+  linkText: {
+    fontWeight: 700,
   },
   empty: {
     paddingVertical: 20,

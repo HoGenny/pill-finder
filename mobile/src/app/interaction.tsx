@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -10,37 +10,69 @@ import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth } from '@/constants/theme';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
-import { groupTitle, shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
+import { cabinet, groupDays, groupTitle, shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
 import { checkMeds, DUR_SOURCE, josa, type CheckedMed, type Finding } from '@/lib/interactions';
+import { addDays, dayKey } from '@/lib/store';
 
-type CabinetMed = CheckedMed & { from: string };
+/** current: 아직 먹는 기간인 묶음에 든 약 (일수를 모르는 묶음도 먹는 중으로 본다) */
+type CabinetMed = CheckedMed & { from: string; current: boolean };
 
 const medKey = (med: CheckedMed) => med.pillId ?? med.name;
 
-/** 내 약통의 약을 한 번씩만 (같은 약이 여러 묶음에 있어도 하나로, 최근 묶음 기준) */
+/** 묶음의 복용 기간이 아직 남았는지. 등록한 날부터 일수만큼 먹는 것으로 본다. 일수를 모르면 먹는 중으로 본다. */
+function isCurrent(group: MedGroup, today: string): boolean {
+  const days = groupDays(group);
+  if (!days) return true;
+  const start = new Date(group.createdAt);
+  if (Number.isNaN(start.getTime())) return true;
+  return addDays(dayKey(start), days) > today;
+}
+
+/**
+ * 내 약통의 약을 한 번씩만 (같은 약이 여러 묶음에 있어도 하나로, 최근 묶음 기준).
+ * 같은 약이 먹는 중인 묶음에 하나라도 있으면 먹는 중으로 본다.
+ */
 function cabinetMeds(groups: MedGroup[]): CabinetMed[] {
-  const seen = new Set<string>();
-  const meds: CabinetMed[] = [];
+  const today = dayKey(new Date());
+  const byKey = new Map<string, CabinetMed>();
   for (const group of groups) {
+    const current = isCurrent(group, today);
     for (const med of group.meds) {
       const key = medKey(med);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      meds.push({ pillId: med.pillId, name: med.name, from: groupTitle(group) });
+      const seen = byKey.get(key);
+      if (seen) seen.current ||= current;
+      else byKey.set(key, { pillId: med.pillId, name: med.name, from: groupTitle(group), current });
     }
   }
-  return meds;
+  return [...byKey.values()];
 }
+
+/** 내 약통을 기기 저장소에서 다 읽어 왔는지. 한 번 읽으면 앱을 끌 때까지 그대로다. */
+let cabinetLoaded = false;
 
 export default function InteractionScreen() {
   const { pillId } = useLocalSearchParams<{ pillId?: string }>();
   const groups = useCabinet();
+  const [loaded, setLoaded] = useState(cabinetLoaded);
+  useEffect(() => {
+    if (loaded) return;
+    let alive = true;
+    cabinet.ready().then(() => {
+      cabinetLoaded = true;
+      if (alive) setLoaded(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [loaded]);
   const mine = cabinetMeds(groups);
-  const start: CheckedMed[] = mine.map(({ pillId, name }) => ({ pillId, name }));
+  // 내 약통을 다 읽어 온 뒤에 한 번만 목록을 채운다. 그 뒤 내 약통이 바뀌어도(동기화 등) 사용자가 고른 목록은 그대로 둔다.
+  if (!loaded) return null;
+  // 먹는 중인 약만 처음부터 넣는다. 복용 기간이 지난 약은 "지난 약 더하기"로 넣을 수 있다.
+  const start: CheckedMed[] = mine.filter((m) => m.current).map(({ pillId, name }) => ({ pillId, name }));
   const extra = pillId ? findPill(pillId) : undefined;
   if (extra && !start.some((m) => m.pillId === extra.id)) start.unshift({ pillId: extra.id, name: extra.name });
-  // key: 내 약통을 다 읽어 온 뒤에 목록을 채운다.
-  return <Checker key={`${groups.length}:${pillId ?? ''}`} initial={start} mine={mine} />;
+  return <Checker key={pillId ?? ''} initial={start} mine={mine} />;
 }
 
 function Cross({ color }: { color: string }) {
@@ -74,13 +106,19 @@ function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] 
   const remove = (med: CheckedMed) => setMeds((list) => list.filter((m) => m !== med));
   const included = new Set(meds.map(medKey));
   const missing = mine.filter((m) => !included.has(medKey(m)));
+  const missingCurrent = missing.filter((m) => m.current);
+  const missingPast = missing.filter((m) => !m.current);
   const toggle = (med: CabinetMed) =>
     setMeds((list) =>
       list.some((m) => medKey(m) === medKey(med))
         ? list.filter((m) => medKey(m) !== medKey(med))
         : [...list, { pillId: med.pillId, name: med.name }],
     );
-  const addAll = () => setMeds((list) => [...list, ...missing.map(({ pillId, name }) => ({ pillId, name }))]);
+  const addAll = (more: CabinetMed[]) =>
+    setMeds((list) => [
+      ...list,
+      ...more.filter((m) => !list.some((x) => medKey(x) === medKey(m))).map(({ pillId, name }) => ({ pillId, name })),
+    ]);
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
@@ -115,16 +153,32 @@ function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] 
               <ThemedText style={[styles.chipText, styles.addText, { color: theme.accent }]}>+ 약 추가</ThemedText>
             </Pressable>
           </View>
-          {missing.length > 0 && (
+          {missingCurrent.length > 0 && (
             <Pressable
               accessibilityRole="button"
-              onPress={addAll}
+              onPress={() => addAll(missingCurrent)}
               hitSlop={8}
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
               <ThemedText style={[styles.small, { color: theme.accent, fontWeight: 700 }]}>
-                내 약통의 약 {missing.length}개 더 넣기
+                내 약통의 약 {missingCurrent.length}개 더 넣기
               </ThemedText>
             </Pressable>
+          )}
+          {missingPast.length > 0 && (
+            <View style={styles.pastRow}>
+              <ThemedText themeColor="textSecondary" style={[styles.small, styles.pastText]}>
+                복용 일수가 지난 약 {missingPast.length}개는 빼 두었어요
+              </ThemedText>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => addAll(missingPast)}
+                hitSlop={8}
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+                <ThemedText style={[styles.small, { color: theme.accent, fontWeight: 700 }]}>
+                  지난 약 {missingPast.length}개 더하기
+                </ThemedText>
+              </Pressable>
+            </View>
           )}
         </View>
 
@@ -147,7 +201,7 @@ function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] 
           </View>
         ) : (
           <>
-            <Summary count={findings.length} taboo={tabooCount} />
+            <Summary count={findings.length} taboo={tabooCount} known={known.length} unchecked={unknown.length} />
             {unknown.length > 0 && (
               <View style={[styles.card, styles.tightCard, { backgroundColor: theme.cautionSoft }]}>
                 <ThemedText style={[styles.cardTitle, { color: theme.caution }]}>
@@ -161,8 +215,17 @@ function Checker({ initial, mine }: { initial: CheckedMed[]; mine: CabinetMed[] 
             ))}
             {tabooCount === 0 && (
               <View style={[styles.card, styles.tightCard, { backgroundColor: theme.backgroundElement }]}>
-                <Tag label="병용금기" color={theme.safe} background={theme.safeSoft} />
-                <ThemedText style={styles.cardTitle}>확인된 병용금기 조합이 없어요</ThemedText>
+                {/* 확인하지 못한 약이 있으면 안심하는 색을 쓰지 않는다. */}
+                {unknown.length > 0 ? (
+                  <Tag label="병용금기" color={theme.textSecondary} background={theme.background} />
+                ) : (
+                  <Tag label="병용금기" color={theme.safe} background={theme.safeSoft} />
+                )}
+                <ThemedText style={styles.cardTitle}>
+                  {unknown.length > 0
+                    ? `성분 정보가 있는 ${known.length}개끼리는 확인된 병용금기 조합이 없어요`
+                    : '확인된 병용금기 조합이 없어요'}
+                </ThemedText>
                 <ThemedText themeColor="textSecondary" style={styles.small}>
                   {DUR_SOURCE}
                 </ThemedText>
@@ -274,7 +337,7 @@ function CabinetPicker({
                   {shortName(med.name)}
                 </ThemedText>
                 <ThemedText numberOfLines={1} themeColor="textSecondary" style={styles.small}>
-                  {med.from}
+                  {med.current ? med.from : `${med.from} · 복용 일수 지남`}
                 </ThemedText>
               </View>
               <Check on={on} color={theme.accent} />
@@ -286,22 +349,63 @@ function CabinetPicker({
   );
 }
 
-function Summary({ count, taboo }: { count: number; taboo: number }) {
+function Info({ color }: { color: string }) {
+  return (
+    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round">
+      <Path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z" />
+      <Path d="M12 11v5.5M12 7.5v.5" />
+    </Svg>
+  );
+}
+
+/**
+ * 결과 요약. known: 성분 정보가 있어 비교한 약 수, unchecked: 성분 정보가 없어 확인하지 못한 약 수.
+ * 찾은 조합이 없어도 "안전하다"는 뜻이 아니므로, 확인하지 못한 약이 있으면 안심하는 색 대신 차분한 색을 쓴다.
+ */
+function Summary({
+  count,
+  taboo,
+  known,
+  unchecked,
+}: {
+  count: number;
+  taboo: number;
+  known: number;
+  unchecked: number;
+}) {
   const theme = useTheme();
   const tone =
     taboo > 0
       ? { color: theme.danger, background: theme.dangerSoft, text: `병용금기 조합 ${taboo}건` }
       : count > 0
         ? { color: theme.caution, background: theme.cautionSoft, text: `주의가 필요한 조합 ${count}건` }
-        : { color: theme.safe, background: theme.safeSoft, text: '확인된 주의 조합이 없어요' };
+        : unchecked > 0
+          ? {
+              color: theme.text,
+              background: theme.backgroundElement,
+              text: `성분 정보가 있는 ${known}개끼리는 확인된 조합이 없어요`,
+            }
+          : { color: theme.safe, background: theme.safeSoft, text: '확인된 주의 조합이 없어요' };
   return (
     <View style={[styles.summary, { backgroundColor: tone.background }]}>
-      {count > 0 ? <Warning color={tone.color} /> : <Icon name="shield" size={24} color={tone.color} strokeWidth={2} />}
+      {count > 0 ? (
+        <Warning color={tone.color} />
+      ) : unchecked > 0 ? (
+        <Info color={theme.textSecondary} />
+      ) : (
+        <Icon name="shield" size={24} color={tone.color} strokeWidth={2} />
+      )}
       <View style={styles.summaryTexts}>
         <ThemedText style={[styles.summaryText, { color: tone.color }]}>{tone.text}</ThemedText>
         {taboo > 0 && count > taboo && (
           <ThemedText style={[styles.small, { color: tone.color }]}>
             주의할 조합 {count - taboo}건도 함께 확인하세요
+          </ThemedText>
+        )}
+        {count === 0 && (
+          <ThemedText style={[styles.small, { color: unchecked > 0 ? theme.textSecondary : tone.color }]}>
+            넣은 약끼리만 본 결과예요. 물약·가루약 등은 목록에 없어 여기서 확인할 수 없어요. 함께 먹는 약이 더 있으면
+            약사에게 물어보세요.
           </ThemedText>
         )}
       </View>
@@ -534,6 +638,16 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: 700,
+  },
+  pastRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 8,
+    rowGap: 2,
+  },
+  pastText: {
+    flexShrink: 1,
   },
   disclaimer: {
     paddingTop: 12,

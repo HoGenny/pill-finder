@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { nameKey } from '@/lib/bag-parser';
 import { cabinet, shortName, type MedGroup } from '@/lib/cabinet';
 import { logEvent } from '@/lib/history';
-import { createStore } from '@/lib/store';
+import { createStore, dayKey } from '@/lib/store';
 
 /**
  * 식약처 회수·판매중지 목록. GitHub Actions가 매일 식약처 API로 받아 저장소의 data 브랜치에 올린다
@@ -12,9 +12,13 @@ import { createStore } from '@/lib/store';
  */
 export const RECALLS_URL = 'https://raw.githubusercontent.com/HoGenny/pill-finder/data/recalls.json';
 export const RECALL_SOURCE = '식약처 회수·판매중지 정보 기준';
+/** 회수 목록이 오래됐을 때 직접 확인해 보도록 안내하는 식약처 의약품안전나라 */
+export const RECALL_CHECK_URL = 'https://nedrug.mfds.go.kr';
+export const RECALL_CHECK_NAME = '식약처 의약품안전나라';
 
 /** 하루 두 번 넘게 받지 않는다. */
 const CHECK_EVERY_MS = 12 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type Recall = {
   id: string;
@@ -31,12 +35,13 @@ export type Recall = {
   forced?: boolean;
 };
 
-type RecallFile = { updated: string; recalls: Recall[] };
+/** updated: 목록을 만든 시각 (ISO 8601, 예: 2026-12-14T21:03:11+00:00. ml/scripts/fetch_recalls.py) */
+type RecallFile = { updated?: unknown; recalls: Recall[] };
 
 type RecallState = {
   /** 마지막으로 받아 본 시각 (실패해도 기록하지 않음) */
   checkedAt: string;
-  /** 식약처 목록을 만든 시각 */
+  /** 식약처 목록을 만든 시각 (GitHub Actions가 만든 시각, ISO 8601). 모르면 '' */
   updated: string;
   recalls: Recall[];
   /** 지난 알림에 이미 남긴 "회수 id:약 키" */
@@ -60,7 +65,37 @@ export function isRecentRecall(recall: Recall, now = new Date()): boolean {
   if (!recall.orderedAt) return true;
   const at = Date.parse(`${recall.orderedAt}T00:00:00`);
   if (!Number.isFinite(at)) return true;
-  return now.getTime() - at <= RECALL_RECENT_DAYS * 24 * 60 * 60 * 1000;
+  return now.getTime() - at <= RECALL_RECENT_DAYS * DAY_MS;
+}
+
+/**
+ * 회수 목록이 이 기간보다 오래 갱신되지 않았으면 "해당하는 약이 없어요"를 보여 주지 않는다.
+ * 목록은 Actions가 매일 만드는데, 인증키 만료·API 변경·GitHub의 예약 작업 중지 등으로 멈추면
+ * 앱은 같은 파일을 계속 받는다. 받은 시각(checkedAt)이 아니라 목록을 만든 시각(updated)으로 판단한다.
+ */
+export const RECALL_STALE_DAYS = 3;
+
+export type RecallFreshness =
+  /** 목록이 최근에 만들어졌다 */
+  | { status: 'fresh'; listedAt: Date }
+  /** 목록이 RECALL_STALE_DAYS일 넘게 갱신되지 않았다. days: 만든 날부터 오늘까지 지난 날 수 */
+  | { status: 'stale'; listedAt: Date; days: number }
+  /** 목록을 만든 시각이 없거나 읽을 수 없다 (예전 저장본, 잘못된 파일) */
+  | { status: 'unknown' };
+
+/**
+ * 회수 목록이 얼마나 최근 것인지. 날짜(기기 시간대) 단위로 센다.
+ * today는 "YYYY-MM-DD"로, 화면에서는 useToday()를 넘겨 자정이 지나면 다시 계산되게 한다.
+ */
+export function recallFreshness(updated: string | undefined, today = dayKey(new Date())): RecallFreshness {
+  const at = updated ? Date.parse(updated) : NaN;
+  const now = Date.parse(`${today}T00:00:00`);
+  if (!Number.isFinite(at) || !Number.isFinite(now)) return { status: 'unknown' };
+  const listedAt = new Date(at);
+  const listedDay = Date.parse(`${dayKey(listedAt)}T00:00:00`);
+  // 서머타임이 있는 시간대에서도 하루 차이가 정수로 나오게 반올림한다. 기기 시계가 늦어 미래로 보이면 0일.
+  const days = Math.max(0, Math.round((now - listedDay) / DAY_MS));
+  return days > RECALL_STALE_DAYS ? { status: 'stale', listedAt, days } : { status: 'fresh', listedAt };
 }
 
 /** 제조번호를 따로 적지 않은 회수(전체 제조번호 대상)인지 */
@@ -143,7 +178,8 @@ export function checkRecalls({ force = false } = {}): Promise<boolean> {
     await store.set((s) => ({
       ...s,
       checkedAt: new Date().toISOString(),
-      updated: file.updated,
+      // 날짜가 빠졌거나 문자열이 아니면 ''로 두어 화면에서 '기준 날짜를 알 수 없음'으로 보인다.
+      updated: typeof file.updated === 'string' ? file.updated : '',
       recalls: file.recalls,
     }));
     await notifyNew();

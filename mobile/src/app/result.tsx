@@ -24,14 +24,19 @@ export default function ResultScreen() {
   const { uri } = useLocalSearchParams<{ uri?: string }>();
   const theme = useTheme();
   // 어느 사진의 결과인지 함께 저장해서, 사진이 바뀌면 이전 결과 대신 로딩을 보여 준다.
-  const [result, setResult] = useState<{ uri: string; candidates: Candidate[]; imprint: string | null } | null>(null);
+  const [result, setResult] = useState<{
+    uri: string;
+    candidates: Candidate[];
+    imprint: string | null;
+    mismatch: boolean;
+  } | null>(null);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
 
   useEffect(() => {
     if (!uri) return;
     let cancelled = false;
     recognize(uri, TOP_K)
-      .catch(() => ({ candidates: [], imprint: null }))
+      .catch(() => ({ candidates: [], imprint: null, mismatch: false }))
       .then((found) => {
         if (!cancelled) setResult({ uri, ...found });
       });
@@ -43,6 +48,7 @@ export default function ResultScreen() {
   const loading = Boolean(uri) && result?.uri !== uri;
   const candidates = useMemo(() => (uri && result?.uri === uri ? result.candidates : []), [uri, result]);
   const readImprint = uri && result?.uri === uri ? result.imprint : null;
+  const mismatch = Boolean(uri && result?.uri === uri && result.mismatch);
 
   const filtering = hasFilters(filters);
   const { items: shown, total } = useMemo(
@@ -65,13 +71,18 @@ export default function ResultScreen() {
         : `가능성 높은 후보 ${shown.length}개`;
 
   // 모델이 가장 높게 본 확률이 낮으면 알린다. 1순위는 각인이 맞아 올라온 약일 수 있어서 후보 전체에서 본다.
+  // 모델은 확신했어도 모델 1순위와 각인이 맞은 약이 다르면 (모델이 모르는 약일 수 있다) 둘을 비교하라고 알린다.
   const topScore = Math.max(0, ...candidates.map((c) => c.score));
   const lowConfidence =
-    candidates.length === 0 || topScore >= CONFIDENT
+    candidates.length === 0
       ? ''
-      : candidates[0].imprint
-        ? '모양만으로는 확신이 낮아 각인이 맞는 약을 먼저 보여 줘요. '
-        : '이 사진은 확신이 낮아요. ';
+      : mismatch
+        ? '사진과 각인이 가리키는 약이 달라요. 각인이 맞는 약을 먼저 보여 줘요. '
+        : topScore >= CONFIDENT
+          ? ''
+          : candidates[0].imprint
+            ? '모양만으로는 확신이 낮아 각인이 맞는 약을 먼저 보여 줘요. '
+            : '이 사진은 확신이 낮아요. ';
 
   return (
     <ThemedView style={styles.screen}>

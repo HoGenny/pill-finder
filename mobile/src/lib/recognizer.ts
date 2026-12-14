@@ -36,6 +36,11 @@ export type PhotoResult = {
   candidates: Candidate[];
   /** 사진에서 읽은 각인 중 약과 맞은 것 (없으면 null). "각인으로 더 찾기"에 쓴다. */
   imprint: string | null;
+  /**
+   * 사진 모델은 확신했지만 모델 1순위가 각인이 맞은 약이 아니어서, 각인이 가장 잘 맞은 약을 먼저 뒀다.
+   * 모델은 학습한 약만 알아서 모르는 약도 아는 약 중 하나로 확신할 수 있다. 화면에서 둘을 비교하라고 알린다.
+   */
+  mismatch: boolean;
 };
 
 async function readImprint(imageUri: string): Promise<string[]> {
@@ -67,7 +72,7 @@ export async function recognize(imageUri: string, topK: number): Promise<PhotoRe
   // 흔히 걸려서 후보에 넣지 않는다.
   const hits = findByImprint(tokens, pills);
   const strong = hits.filter((h) => h.score >= STRONG_IMPRINT);
-  if (strong.length === 0) return { candidates: model, imprint: partialImprint(hits) };
+  if (strong.length === 0) return { candidates: model, imprint: partialImprint(hits), mismatch: false };
 
   const top = model[0]?.score ?? 0;
   const confident = top >= CONFIDENT;
@@ -75,6 +80,10 @@ export async function recognize(imageUri: string, topK: number): Promise<PhotoRe
   // 가장 잘 맞은 점수의 약들 (앞뒤가 모두 맞은 약이 있으면 그 약들)
   const leaders = strong.filter((h) => h.score === strong[0].score);
   const specific = leaders.length <= SPECIFIC;
+  const byId = new Map(strong.map((h) => [h.pill.id, h]));
+  // 모델이 확신한 1순위가 각인이 통째로 맞은 약 중에 없다: 사진과 각인이 서로 다른 약을 가리킨다.
+  // 모델은 학습한 약만 알아서 모르는 약도 아는 약 중 하나로 확신할 수 있으니, 각인이 약을 가려내면 각인을 먼저 본다.
+  const mismatch = confident && specific && model.length > 0 && !byId.has(model[0].pill.id);
 
   // 각인도 맞고 모델도 어느 정도 본 약이 가장 믿을 만하다 → 모델 확률 순
   const both = strong
@@ -90,14 +99,14 @@ export async function recognize(imageUri: string, topK: number): Promise<PhotoRe
         .map((h) => ({ pill: h.pill, score: scoreOf(h) }))
     : [];
 
-  // 모델이 확신하지 못하고 각인이 약을 가려내면 각인이 가장 잘 맞은 약(앞뒤가 모두 맞으면 그 약)을 먼저,
-  // 아니면 모델 후보를 먼저 둔다. 가장 잘 맞지 않은 각인 일치 약은 어느 쪽이든 모델 확률이 충분할 때만 올린다.
+  // 각인이 약을 가려내고, 모델이 확신하지 못하거나 모델 1순위가 각인과 다르면 각인이 가장 잘 맞은 약(앞뒤가 모두
+  // 맞으면 그 약)을 먼저, 아니면(모델 1순위도 각인이 맞은 약이면) 모델 후보를 먼저 둔다. 가장 잘 맞지 않은 각인 일치
+  // 약은 어느 쪽이든 모델 확률이 충분할 때만 올린다.
   const ordered =
-    !confident && specific
+    specific && (!confident || mismatch)
       ? [...both.filter((c) => c.leader), ...imprintOnly, ...lifted, ...model, ...both]
       : [...lifted, ...model, ...both, ...imprintOnly];
 
-  const byId = new Map(strong.map((h) => [h.pill.id, h]));
   const seen = new Set<string>();
   const candidates: Candidate[] = [];
   for (const { pill, score } of ordered) {
@@ -110,7 +119,7 @@ export async function recognize(imageUri: string, topK: number): Promise<PhotoRe
   // 글자나 줄 전체가 섞일 수 있다)
   const first = shown.find((c) => c.imprint);
   const imprint = (first && byId.get(first.pill.id)?.matched) ?? strong[0].matched;
-  return { candidates: shown, imprint };
+  return { candidates: shown, imprint, mismatch };
 }
 
 /** 통째로 맞은 약이 없을 때: 약 각인의 일부로 들어 있는 읽은 낱말 (각인 일부만 읽힌 경우). 없으면 null */

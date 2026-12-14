@@ -18,13 +18,26 @@ import { findByPhoto, openResult } from '@/lib/photo';
 /** 홈 약국 카드 문구: 위치가 있으면 지금 문 연 가장 가까운 약국 */
 function nearestPharmacyText(location: ReturnType<typeof useLocation>): string {
   if (!hasPharmacyData) return '곧 찾아 드릴게요';
+  if (location.status === 'servicesOff') return '위치 서비스를 켜면 찾아 드려요';
+  if (location.status === 'checking') return '내 위치를 찾고 있어요';
+  if (location.status === 'unavailable') return '위치를 찾지 못했어요';
   if (location.status !== 'granted') return '위치를 허용하면 찾아 드려요';
   if (!location.coords) return '내 위치를 찾고 있어요';
-  const [first] = nearby(location.coords.lat, location.coords.lon, new Date(), { filters: ['open'], limit: 1 });
-  if (first) return `${first.pharmacy.name} · ${describe(first)}`;
+  const { lat, lon } = location.coords;
+  const [first] = nearby(lat, lon, new Date(), { filters: ['open'], limit: 1 });
   // 한국 밖이면 약국 정보가 없다.
-  if (!isCovered(location.coords.lat, location.coords.lon)) return '대한민국 약국만 찾을 수 있어요';
+  if (!first && !isCovered(lat, lon)) return '대한민국 약국만 찾을 수 있어요';
+  // '정확한 위치'가 꺼져 있으면 위치가 몇 km까지 어긋나므로 가장 가까운 약국과 거리를 짚지 않는다.
+  if (location.approximate) return first ? '근처에 문 연 약국이 있어요' : '근처에서 문 연 약국을 못 찾았어요';
+  if (first) return `${first.pharmacy.name} · ${describe(first)}`;
   return '5km 안에 지금 문 연 약국이 없어요';
+}
+
+/** 홈 약국 카드 위 작은 글씨. 대략적인 위치면 '가장 가까운'이라 하지 않는다. */
+function nearestPharmacyCaption(location: ReturnType<typeof useLocation>): string {
+  if (location.status === 'granted' && location.approximate && location.coords)
+    return '지금 문 연 약국 · 대략적인 위치';
+  return '지금 문 연 가장 가까운 약국';
 }
 
 function Card({
@@ -114,6 +127,7 @@ export default function HomeScreen() {
     }, []),
   );
   const nearestText = nearestPharmacyText(location);
+  const nearestCaption = nearestPharmacyCaption(location);
 
   return (
     <TabScreen
@@ -187,7 +201,7 @@ export default function HomeScreen() {
       <TodayCard />
 
       <Card
-        label="지금 문 연 가장 가까운 약국"
+        label={`${nearestCaption}. ${nearestText}`}
         onPress={() => router.navigate({ pathname: '/pharmacy', params: { open: String(Date.now()) } })}
         style={styles.rowCard}>
         <View style={[styles.rowIcon, { backgroundColor: theme.accentSoft }]}>
@@ -195,7 +209,7 @@ export default function HomeScreen() {
         </View>
         <View style={styles.rowText}>
           <ThemedText themeColor="textSecondary" style={styles.caption}>
-            지금 문 연 가장 가까운 약국
+            {nearestCaption}
           </ThemedText>
           <ThemedText numberOfLines={1} style={styles.cardTitle}>
             {nearestText}

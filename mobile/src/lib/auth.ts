@@ -142,6 +142,7 @@ async function applyUser(user: User | null) {
  * 저장된 로그인이 아직 유효한지 서버에 묻는다. 다른 기기에서 계정을 지웠거나
  * 카카오 쪽에서 연결을 끊어 계정이 지워졌으면 이 기기에서도 로그아웃한다 (기기의 내 약통은 그대로).
  * 인터넷이 없어서 실패한 경우는 그대로 둔다.
+ * 앱을 쓰는 중에 로그인이 끊기는 경우는 onSessionLost가 맡는다.
  */
 async function checkAccountExists() {
   if (!supabase) return;
@@ -153,10 +154,47 @@ async function checkAccountExists() {
     // 계정이 지워졌으면 이 기기의 내 약통은 이 기기 것으로 남긴다 (다음에 만드는 계정과 합칠 수 있게).
     if (gone) await forgetAccount();
     else stopSync();
-    await supabase.auth.signOut({ scope: 'local' });
+    await signOutHere();
     authEpoch += 1;
     setState({ status: 'signedOut' });
   }
+}
+
+/**
+ * 이 앱에서 로그아웃하는 중인 횟수 (로그아웃 버튼, 계정 삭제, 지워진 계정 정리).
+ * 이때가 아닌데 SIGNED_OUT이 오면 로그인이 이 앱 밖에서 끊긴 것이다: 다른 기기에서 계정을 지웠거나,
+ * 카카오 쪽에서 연결을 끊어 계정이 지워졌거나, 서버가 로그인을 끊었다.
+ */
+let ownSignOuts = 0;
+
+/** 이 기기만 로그아웃한다. 이때 오는 SIGNED_OUT은 이 앱이 한 것으로 친다. */
+async function signOutHere() {
+  ownSignOuts += 1;
+  try {
+    return await supabase?.auth.signOut({ scope: 'local' });
+  } finally {
+    ownSignOuts -= 1;
+  }
+}
+
+/**
+ * 로그인이 이 앱 밖에서 끊겼다. 계정이 지워졌을 수 있어 (서버의 백업도 함께 없어진다),
+ * 이 기기가 그 계정과 맞추던 중이었으면 이 기기의 내 약통을 이 기기 것으로 남긴다 (계정 삭제와 같게).
+ * 그러지 않으면 다음에 다른 계정으로 로그인할 때 기기의 내 약통이 지워질 수 있다.
+ * 계정이 남아 있어 같은 계정으로 다시 로그인하면 끊기기 전처럼 이어서 맞춘다 (sync의 forgetAccount onlyFor).
+ * 누구의 로그인이었는지 모르면 그대로 두고, 다음 로그인 때 합칠지 묻는다 (sync의 startSync).
+ */
+async function onSessionLost(userId: string | null) {
+  stopSync();
+  let lostId = userId;
+  if (!lostId) {
+    // 앱을 켜면서 저장된 로그인을 되살리지 못한 경우: 마지막으로 로그인을 마친 계정의 것으로 본다.
+    await profileCache.ready();
+    const cached = profileCache.get();
+    if (cached.profile && cached.userId) lostId = cached.userId;
+  }
+  if (lostId) await forgetAccount(lostId);
+  await applyUser(null);
 }
 
 let started = false;
@@ -170,6 +208,12 @@ export function startAuth() {
     if (data.session) await checkAccountExists();
   });
   supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT' && ownSignOuts === 0) {
+      // 이 앱이 로그아웃하지 않았는데 끊겼다. 누구의 로그인이었는지는 지금 알아 둔다.
+      const lostId = state.status === 'signedIn' || state.status === 'needsSignup' ? state.user.id : null;
+      setTimeout(() => onSessionLost(lostId), 0);
+      return;
+    }
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
       // 콜백 안에서 Supabase를 다시 부르면 잠금이 걸릴 수 있어 한 박자 뒤에 처리한다.
       setTimeout(() => applyUser(session?.user ?? null), 0);
@@ -278,7 +322,7 @@ export async function signOut() {
   await flushSync();
   stopSync();
   appleName = '';
-  const result = await supabase?.auth.signOut({ scope: 'local' });
+  const result = await signOutHere();
   if (result?.error) console.warn('로그아웃 중 오류', result.error);
   // 그사이 끝난 로그인 상태 읽기(applyUser)가 다시 로그인으로 바꾸지 않게 한다.
   authEpoch += 1;
@@ -306,7 +350,7 @@ export async function deleteAccount() {
   if (error) throw error;
   // 계정이 없어졌으니 이 기기의 내 약통은 이 기기 것으로 남긴다 (다음에 만드는 계정과 합칠 수 있게).
   await forgetAccount();
-  await supabase.auth.signOut({ scope: 'local' });
+  await signOutHere();
   authEpoch += 1;
   setState({ status: 'signedOut' });
 }

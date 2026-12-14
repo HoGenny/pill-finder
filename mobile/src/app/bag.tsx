@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,7 +13,7 @@ import { MaxContentWidth } from '@/constants/theme';
 import { pills } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { buildIndex, describeDosage, joinRows, parseBag, type PillIndex } from '@/lib/bag-parser';
-import { addGroup, newId, shortName, type Med } from '@/lib/cabinet';
+import { addGroup, cabinet, newId, shortName, type Med, type MedGroup } from '@/lib/cabinet';
 import { showMessage } from '@/lib/photo';
 
 type Phase = 'pick' | 'reading' | 'review';
@@ -64,6 +64,9 @@ export default function BagScreen() {
   const [foundCount, setFoundCount] = useState(0);
   const [editing, setEditing] = useState<Row | 'new' | null>(null);
   const [bulk, setBulk] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // 두 번 빨리 눌러도 한 번만 저장한다 (화면이 다시 그려지기 전에 눌린 것까지 막는다).
+  const savingNow = useRef(false);
 
   const read = async (uri: string) => {
     setPhase('reading');
@@ -120,11 +123,26 @@ export default function BagScreen() {
   const anyUncertain = rows.some((r) => r.uncertain);
 
   const register = async () => {
-    const group = await addGroup(
-      checked.map(({ checked: _, uncertain: __, ...med }) => med),
-      foundCount > 0 ? 'bag' : 'manual',
-    );
+    if (savingNow.current || checked.length === 0) return;
+    savingNow.current = true;
+    setSaving(true);
+    const meds = checked.map(({ checked: _, uncertain: __, ...med }) => med);
+    let group: MedGroup | undefined;
+    try {
+      group = await addGroup(meds, foundCount > 0 ? 'bag' : 'manual');
+    } catch (err) {
+      // 묶음은 들어갔고 그 뒤(지난 알림 기록 등)에서 실패했으면 등록된 것으로 본다. 다시 눌러 두 번 들어가지 않게.
+      group = cabinet.get().find((g) => g.meds.some((m) => m.id === meds[0].id));
+      if (!group) {
+        console.warn('내 약통에 등록하지 못했어요', err);
+        showMessage('내 약통에 등록하지 못했어요', '잠시 뒤 다시 눌러 주세요.');
+        savingNow.current = false;
+        setSaving(false);
+        return;
+      }
+    }
     // 내 약통으로 돌아간 뒤, 바로 복약 알림을 만들 수 있게 알림 화면을 연다.
+    // 화면을 떠나므로 저장 중 표시는 풀지 않는다 (돌아오는 사이 다시 눌리지 않게).
     router.dismissTo('/cabinet');
     router.push({ pathname: '/reminder/[groupId]', params: { groupId: group.id } });
   };
@@ -270,8 +288,14 @@ export default function BagScreen() {
       {phase === 'review' && (
         <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <Button
-            label={checked.length > 0 ? `내 약통에 등록 (${checked.length}개)` : '내 약통에 등록'}
-            disabled={checked.length === 0}
+            label={
+              saving
+                ? '등록하는 중이에요'
+                : checked.length > 0
+                  ? `내 약통에 등록 (${checked.length}개)`
+                  : '내 약통에 등록'
+            }
+            disabled={checked.length === 0 || saving}
             onPress={register}
           />
         </View>

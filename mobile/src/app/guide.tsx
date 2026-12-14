@@ -122,7 +122,7 @@ export default function GuideScreen() {
         {tab === 'alcohol' ? (
           <AlcoholGuide
             mine={mine}
-            onHeadache={() => {
+            onPainkillerNotes={() => {
               setDrank(true);
               change('pain');
             }}
@@ -146,7 +146,7 @@ export default function GuideScreen() {
 
 /* ───────────── 술 마셨을 때 ───────────── */
 
-function AlcoholGuide({ mine, onHeadache }: { mine: CabinetMed[]; onHeadache: () => void }) {
+function AlcoholGuide({ mine, onPainkillerNotes }: { mine: CabinetMed[]; onPainkillerNotes: () => void }) {
   const theme = useTheme();
   const checks = useMemo(() => checkAlcohol(mine), [mine]);
   const withNotes = checks.filter((c): c is Extract<AlcoholCheck, { status: 'notes' }> => c.status === 'notes');
@@ -212,18 +212,19 @@ function AlcoholGuide({ mine, onHeadache }: { mine: CabinetMed[]; onHeadache: ()
         </ThemedText>
       </View>
 
+      {/* 증상에서 약으로 이어지지 않게, 진통제 설명서의 술 주의 문장을 읽는 일로만 안내한다. */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="오늘 술 마셨고 머리가 아파요. 두통·생리통 안내 보기"
-        onPress={onHeadache}
+        accessibilityLabel="술 마신 날, 진통제 설명서의 술 주의 문장 보기"
+        onPress={onPainkillerNotes}
         style={({ pressed }) => [
           styles.shortcut,
           { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement },
         ]}>
         <View style={styles.flex}>
-          <ThemedText style={styles.cardTitle}>오늘 술 마셨고 머리가 아파요</ThemedText>
+          <ThemedText style={styles.cardTitle}>술 마신 날, 진통제 설명서의 술 주의 문장 보기</ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.small}>
-            두통·생리통 안내에서 진통제 설명서의 술 관련 문장을 먼저 보여 줘요
+            진통제 성분 계열마다 설명서에 적힌 술 관련 문장을 모아 보여 줘요
           </ThemedText>
         </View>
         <Icon name="chevron" size={18} color={theme.textSecondary} strokeWidth={2} />
@@ -349,12 +350,13 @@ function PainGuide({
       </ThemedText>
 
       <View style={[styles.toggleRow, { backgroundColor: theme.backgroundElement }]}>
-        <ThemedText style={[styles.cardTitle, styles.flex]}>오늘 술을 마셨어요</ThemedText>
-        <Toggle label="오늘 술을 마셨어요" value={drank} onChange={onDrank} />
+        <ThemedText style={[styles.cardTitle, styles.flex]}>술 주의 문장 먼저 보기</ThemedText>
+        <Toggle label="술 주의 문장 먼저 보기" value={drank} onChange={onDrank} />
       </View>
       {drank && (
         <Notice>
-          술을 마신 날에는 진통제의 부작용이 커질 수 있어요. 아래 설명서 문장을 확인하고 약사에게 먼저 물어보세요.
+          술을 마신 날에는 진통제의 부작용(위장 출혈, 간 손상 등)이 커질 수 있어요. 계열마다 설명서의 술 관련 문장을
+          먼저 보여 주고 약 목록은 접어 두었어요. 약을 먹기 전에 약사에게 먼저 물어보세요.
         </Notice>
       )}
 
@@ -417,7 +419,7 @@ function describePair(finding: Exclude<Finding, { kind: 'class' }>): string {
   const [a, b] = finding.meds.map((m) => m.name);
   switch (finding.kind) {
     case 'duplicate':
-      return `${josa(a, '과', '와')} ${josa(b, '은', '는')} 같은 성분(${finding.ingredients.join(', ')})이 들어 있어 함께 먹으면 하루 권장량을 넘을 수 있어요.`;
+      return `${josa(a, '과', '와')} ${josa(b, '은', '는')} 같은 성분(${finding.ingredients.join(', ')})이 들어 있어 함께 먹으면 하루 최대 용량을 넘을 수 있어요.`;
     case 'taboo':
       return `${josa(a, '과', '와')} ${josa(b, '은', '는')} 식약처 병용금기 성분 조합이에요.`;
   }
@@ -468,8 +470,21 @@ function GroupCard({
 }) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
+  // 술 주의 문장을 먼저 볼 때는 약 이름 목록을 접어 두고, 누르면 편다.
+  const [listShown, setListShown] = useState(false);
+  // 술 주의 문장 보기를 다시 켜면 앞서 펼쳐 둔 목록도 다시 접는다 (안내 문구와 맞게).
+  const [prevDrank, setPrevDrank] = useState(drank);
+  if (drank !== prevDrank) {
+    setPrevDrank(drank);
+    if (drank) {
+      setListShown(false);
+      setOpen(false);
+    }
+  }
   const comboCount = Object.keys(group.combos).length;
   const lines = noteLines(group.notes, drank);
+  const noAlcohol = drank && !group.notes.alcohol?.length;
+  const listVisible = !drank || listShown;
   const shown = open ? group.products : group.products.slice(0, FOLDED);
   const title = group.family ? `${group.name} 계열` : group.name;
 
@@ -522,11 +537,18 @@ function GroupCard({
         </View>
       ))}
 
-      {lines.length > 0 && (
+      {(lines.length > 0 || noAlcohol) && (
         <View style={styles.notes}>
           <ThemedText themeColor="textSecondary" style={styles.label}>
             설명서에 적힌 문장
           </ThemedText>
+          {noAlcohol && (
+            <View style={[styles.note, styles.noteHighlight, { backgroundColor: theme.background }]}>
+              <ThemedText style={styles.body}>
+                이 계열 설명서에는 술 관련 문장이 없어요. 술과 함께 먹어도 괜찮다는 뜻은 아니에요.
+              </ThemedText>
+            </View>
+          )}
           {lines.map((line) => {
             const highlight = drank && line.topics.includes('alcohol');
             return (
@@ -551,43 +573,68 @@ function GroupCard({
         </View>
       )}
 
-      <View style={styles.notes}>
-        <ThemedText themeColor="textSecondary" style={styles.label}>
-          이 성분이 든 약 · 이 성분만 든 약 먼저
-        </ThemedText>
-        <View style={[styles.list, { borderColor: theme.border }]}>
-          {shown.map((pill, i) => {
-            const others = group.combos[pill.id];
-            const only = group.only[pill.id];
-            const caption = [
-              others ? `함께 든 성분: ${others.join(', ')}` : '',
-              only ? `효능에 ${SYMPTOM_LABEL[only]}만 적힘` : '',
-            ]
-              .filter(Boolean)
-              .join(' · ');
-            return (
-              <ListRow
-                key={pill.id}
-                first={i === 0}
-                title={shortName(pill.name)}
-                caption={caption || undefined}
-                onPress={() => openPill(pill.id)}
-              />
-            );
-          })}
+      {!listVisible ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`이 성분이 든 약 ${group.products.length}개 이름 보기`}
+          onPress={() => setListShown(true)}
+          hitSlop={8}
+          style={({ pressed }) => [styles.more, { opacity: pressed ? 0.6 : 1 }]}>
+          <ThemedText style={[styles.moreText, { color: theme.accent }]}>
+            이 성분이 든 약 {group.products.length}개 이름 보기
+          </ThemedText>
+        </Pressable>
+      ) : (
+        <View style={styles.notes}>
+          <ThemedText themeColor="textSecondary" style={styles.label}>
+            이 성분이 든 약 · 이 성분만 든 약 먼저 · 이름순
+          </ThemedText>
+          <View style={[styles.list, { borderColor: theme.border }]}>
+            {shown.map((pill, i) => {
+              const others = group.combos[pill.id];
+              const only = group.only[pill.id];
+              const caption = [
+                others ? `함께 든 성분: ${others.join(', ')}` : '',
+                only ? `효능에 ${SYMPTOM_LABEL[only]}만 적힘` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <ListRow
+                  key={pill.id}
+                  first={i === 0}
+                  title={shortName(pill.name)}
+                  caption={caption || undefined}
+                  onPress={() => openPill(pill.id)}
+                />
+              );
+            })}
+          </View>
+          {group.products.length > FOLDED && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setOpen((v) => !v)}
+              hitSlop={8}
+              style={({ pressed }) => [styles.more, { opacity: pressed ? 0.6 : 1 }]}>
+              <ThemedText style={[styles.moreText, { color: theme.accent }]}>
+                {open ? '접기' : `약 ${group.products.length - FOLDED}개 더 보기`}
+              </ThemedText>
+            </Pressable>
+          )}
+          {drank && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setListShown(false);
+                setOpen(false);
+              }}
+              hitSlop={8}
+              style={({ pressed }) => [styles.more, { opacity: pressed ? 0.6 : 1 }]}>
+              <ThemedText style={[styles.moreText, { color: theme.accent }]}>약 이름 목록 접기</ThemedText>
+            </Pressable>
+          )}
         </View>
-        {group.products.length > FOLDED && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setOpen((v) => !v)}
-            hitSlop={8}
-            style={({ pressed }) => [styles.more, { opacity: pressed ? 0.6 : 1 }]}>
-            <ThemedText style={[styles.moreText, { color: theme.accent }]}>
-              {open ? '접기' : `약 ${group.products.length - FOLDED}개 더 보기`}
-            </ThemedText>
-          </Pressable>
-        )}
-      </View>
+      )}
     </View>
   );
 }
@@ -601,7 +648,7 @@ function questionsFor(tab: Tab, drank: boolean): string[] {
     case 'alcohol':
       return ['지금 먹는 약(내 약통)이 있는데 술을 마셔도 될까요?', '술을 마셨는데 언제부터 약을 먹어도 될까요?'];
     case 'pain':
-      return [mine, ...(drank ? [alcohol] : []), '두통(생리통)이 자주 있는데 어떤 성분이 맞을까요?'];
+      return [...(drank ? [alcohol] : []), mine, '두통(생리통)이 자주 있는데 어떤 성분이 맞을까요?'];
   }
 }
 
@@ -614,7 +661,8 @@ function AskPharmacist({ tab, drank }: { tab: Tab; drank: boolean }) {
       <ThemedText themeColor="textSecondary" style={styles.small}>
         약국에서 알록의 내 약통 화면을 보여 주면 지금 먹는 약을 함께 확인할 수 있어요.
       </ThemedText>
-      <Button label="지금 영업 중인 약국 보기" onPress={openPharmacies} style={styles.pharmacyButton} />
+      {/* 약을 사러 가는 길이 아니라 약사에게 물어보러 가는 길로 읽히게 적는다. */}
+      <Button label="약사에게 물어볼 약국 찾기" onPress={openPharmacies} style={styles.pharmacyButton} />
     </View>
   );
 }

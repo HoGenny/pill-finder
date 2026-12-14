@@ -6,17 +6,19 @@ import Svg, { Path } from 'react-native-svg';
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { applyDosage, DosageSheet } from '@/components/med-editor';
+import { EnableNotificationsButton, useNotificationsOff } from '@/components/notifications-off';
 import { PillImage } from '@/components/pill-image';
 import { TabScreen } from '@/components/tab-screen';
 import { ThemedText } from '@/components/themed-text';
+import { useToday } from '@/components/today-card';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { describeDosage } from '@/lib/bag-parser';
 import { cabinet, groupTitle, removeGroup, shortName, updateGroupMeds, useCabinet, type MedGroup } from '@/lib/cabinet';
 import { checkAlcohol } from '@/lib/easy';
-import { rescheduleAll } from '@/lib/notifications';
+import { enableNotifications, rescheduleAll } from '@/lib/notifications';
 import { isRecentRecall, recallsFor, useRecalls, wholeRecall } from '@/lib/recalls';
-import { matchReminderToDosage, periodText, removeReminder, useReminders } from '@/lib/reminders';
+import { matchReminderToDosage, periodEnded, periodText, removeReminder, useReminders } from '@/lib/reminders';
 
 async function remove(group: MedGroup) {
   await removeGroup(group.id);
@@ -150,34 +152,60 @@ function GlassIcon({ color }: { color: string }) {
   );
 }
 
-/** 묶음 아래 복약 알림 줄: 알림이 있으면 시간, 없으면 만들기 */
+/**
+ * 묶음 아래 복약 알림 줄: 알림이 있으면 시간, 없으면 만들기.
+ * 기간이 끝났으면 "기간 끝남", 알림 권한이 없으면 "알림이 꺼져 있어요"와 켜기 버튼을 보여 준다.
+ */
 function ReminderRow({ group }: { group: MedGroup }) {
   const theme = useTheme();
   const { reminders } = useReminders();
+  const [today] = useToday();
+  const notificationsOff = useNotificationsOff();
   const reminder = reminders.find((r) => r.groupId === group.id);
-  const times = reminder?.slots.filter((s) => s.on).map((s) => s.time);
+  const times = reminder?.slots.filter((s) => s.on).map((s) => s.time) ?? [];
+  const ended = !!reminder && periodEnded(reminder, today);
+  // 울릴 알림이 있는데 권한이 없을 때만 알린다.
+  const off = !!reminder && !ended && times.length > 0 && notificationsOff;
+  const caption = !reminder
+    ? '먹을 시간마다 알려 드려요'
+    : ended
+      ? `기간 끝남 · ${periodText(reminder)}`
+      : off
+        ? '알림이 꺼져 있어요'
+        : `${reminder.basis} · ${periodText(reminder)}`;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={reminder ? `복약 알림 ${times?.join(', ')} 바꾸기` : '복약 알림 만들기'}
+      accessibilityLabel={reminder ? `복약 알림 ${times.join(', ')}, ${caption}, 바꾸기` : '복약 알림 만들기'}
+      // 줄 전체가 버튼이라 보이스오버는 안의 "알림 켜기"에 닿지 못한다. 같은 일을 줄의 동작으로도 둔다.
+      accessibilityActions={off ? [{ name: 'enable', label: '알림 켜기' }] : undefined}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'enable') enableNotifications();
+      }}
       onPress={() => router.push({ pathname: '/reminder/[groupId]', params: { groupId: group.id } })}
       style={({ pressed }) => [
         styles.row,
         styles.reminderRow,
         { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border, opacity: pressed ? 0.6 : 1 },
       ]}>
-      <View style={[styles.reminderIcon, { backgroundColor: theme.accentSoft }]}>
-        <Icon name="clock" size={20} color={theme.accent} />
+      <View style={[styles.reminderIcon, { backgroundColor: off ? theme.cautionSoft : theme.accentSoft }]}>
+        <Icon name="clock" size={20} color={off ? theme.caution : theme.accent} />
       </View>
       <View style={styles.rowText}>
         <ThemedText style={[styles.name, !reminder && { color: theme.accent }]}>
-          {reminder ? `복약 알림 ${times?.join(' · ')}` : '복약 알림 만들기'}
+          {reminder ? `복약 알림 ${times.join(' · ')}` : '복약 알림 만들기'}
         </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.caption}>
-          {reminder ? `${reminder.basis} · ${periodText(reminder)}` : '먹을 시간마다 알려 드려요'}
+        <ThemedText
+          themeColor="textSecondary"
+          style={[styles.caption, (ended || off) && { color: theme.caution, fontWeight: 700 }]}>
+          {caption}
         </ThemedText>
       </View>
-      <Icon name="chevron" size={18} color={theme.textSecondary} strokeWidth={2} />
+      {off ? (
+        <EnableNotificationsButton />
+      ) : (
+        <Icon name="chevron" size={18} color={theme.textSecondary} strokeWidth={2} />
+      )}
     </Pressable>
   );
 }

@@ -128,6 +128,12 @@ function hasStrength(key: string, strength: string): boolean {
   return false;
 }
 
+/**
+ * 띄어쓰기를 뺀 줄 맨 앞의 줄 번호나 글머리 표: "1", "12", "1)", "(1)", "①"~"⑳", "•", "*".
+ * ("1.", "- "의 점과 줄표는 띄어쓰기를 뺄 때 함께 빠진다.) 숫자는 뒤에 숫자가 아닌 글자가 올 때만 번호로 본다.
+ */
+const LEADING_MARK = /^(?:\(?\d{1,2}\)?(?=\D)|[\u2460-\u2473•●○◦▪■□▶>*※])/;
+
 /** 한 줄에서 약 이름을 찾고, 이름 앞뒤의 글자를 따로 돌려준다. */
 function matchName(line: string, index: PillIndex): NameMatch | null {
   const text = unifyUnits(line);
@@ -145,10 +151,12 @@ function matchName(line: string, index: PillIndex): NameMatch | null {
 
   // 2) 약봉투에 "우루사정"처럼 이름만 있거나, 데이터와 함량이 다르게 적힌 경우: 그 이름으로 시작하는 약 가운데
   //    약봉투의 함량이 든 것, 없으면 가장 짧은 것. 함량을 맞추지 못했으면 확인이 필요하다고 표시한다.
-  const head = compacted.match(/^[^\d\s]*?[가-힣a-z]+(정|캡슐|환)/);
+  //    줄 앞의 번호("1", "1)", "①", "•")는 건너뛴다: "1 우루사정 1 3 3". 숫자로 시작하는 약 이름은 데이터에 없다.
+  const lead = compacted.match(LEADING_MARK)?.[0] ?? '';
+  const head = compacted.slice(lead.length).match(/^[^\d\s]*?[가-힣a-z]+(정|캡슐|환)/);
   if (head && head[0].length >= MIN_KEY_LENGTH) {
     const prefix = head[0];
-    const end = origin[prefix.length - 1] + 1;
+    const end = origin[lead.length + prefix.length - 1] + 1;
     const rest = text.slice(end);
     const strength = strengthOf(rest);
     const candidates = index.keys.filter((key) => key.startsWith(prefix));
