@@ -1,18 +1,20 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
+import { applyDosage, DosageSheet } from '@/components/med-editor';
 import { PillImage } from '@/components/pill-image';
 import { TabScreen } from '@/components/tab-screen';
 import { ThemedText } from '@/components/themed-text';
 import { findPill } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { describeDosage } from '@/lib/bag-parser';
-import { groupTitle, removeGroup, shortName, useCabinet, type MedGroup } from '@/lib/cabinet';
+import { cabinet, groupTitle, removeGroup, shortName, updateGroupMeds, useCabinet, type MedGroup } from '@/lib/cabinet';
 import { rescheduleAll } from '@/lib/notifications';
 import { recallsFor, useRecalls } from '@/lib/recalls';
-import { periodText, removeReminder, useReminders } from '@/lib/reminders';
+import { matchReminderToDosage, periodText, removeReminder, useReminders } from '@/lib/reminders';
 
 async function remove(group: MedGroup) {
   await removeGroup(group.id);
@@ -35,12 +37,22 @@ function confirmRemove(group: MedGroup) {
 function Group({ group }: { group: MedGroup }) {
   const theme = useTheme();
   const { recalls } = useRecalls();
+  const [bulk, setBulk] = useState(false);
   return (
     <View style={styles.group}>
       <View style={styles.groupHeader}>
         <ThemedText themeColor="textSecondary" style={styles.groupTitle}>
           {groupTitle(group)}
         </ThemedText>
+        {group.meds.length >= 2 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${groupTitle(group)} 먹는 법 한 번에 정하기`}
+            onPress={() => setBulk(true)}
+            hitSlop={10}>
+            <ThemedText style={[styles.groupAction, { color: theme.accent }]}>먹는 법</ThemedText>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${groupTitle(group)} 지우기`}
@@ -91,6 +103,18 @@ function Group({ group }: { group: MedGroup }) {
         })}
         <ReminderRow group={group} />
       </View>
+      <DosageSheet
+        visible={bulk}
+        count={group.meds.length}
+        onClose={() => setBulk(false)}
+        onApply={async (patch) => {
+          setBulk(false);
+          await updateGroupMeds(group.id, (meds) => meds.map((med) => applyDosage(med, patch)));
+          const updated = cabinet.get().find((g) => g.id === group.id);
+          if (updated) await matchReminderToDosage(updated, patch);
+          await rescheduleAll();
+        }}
+      />
     </View>
   );
 }
@@ -251,12 +275,13 @@ const styles = StyleSheet.create({
   },
   groupHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 16,
     paddingHorizontal: 4,
     paddingTop: 8,
   },
   groupTitle: {
+    flex: 1,
     fontSize: 13,
     lineHeight: 18,
     fontWeight: 700,

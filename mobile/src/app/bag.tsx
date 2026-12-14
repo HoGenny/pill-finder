@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { recognizeText, textRecognitionAvailable } from '../../modules/text-recognizer';
 import { Button } from '@/components/button';
-import { MedEditor } from '@/components/med-editor';
+import { applyDosage, DosageSheet, MedEditor } from '@/components/med-editor';
 import { Notice } from '@/components/notice';
 import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth } from '@/constants/theme';
@@ -63,6 +63,7 @@ export default function BagScreen() {
   const [rows, setRows] = useState<Row[]>([]);
   const [foundCount, setFoundCount] = useState(0);
   const [editing, setEditing] = useState<Row | 'new' | null>(null);
+  const [bulk, setBulk] = useState(false);
 
   const read = async (uri: string) => {
     setPhase('reading');
@@ -188,6 +189,25 @@ export default function BagScreen() {
               </View>
             </View>
 
+            {checked.length >= 2 && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setBulk(true)}
+                style={({ pressed }) => [
+                  styles.card,
+                  styles.bulk,
+                  { backgroundColor: theme.accentSoft, opacity: pressed ? 0.7 : 1 },
+                ]}>
+                <View style={styles.rowText}>
+                  <ThemedText style={[styles.rowName, { color: theme.accent }]}>먹는 법 한 번에 정하기</ThemedText>
+                  <ThemedText themeColor="textSecondary" style={styles.caption}>
+                    고른 약 {checked.length}개에 하루 횟수·때·일수를 똑같이 넣어요
+                  </ThemedText>
+                </View>
+                <ThemedText style={[styles.editLabel, { color: theme.accent }]}>정하기</ThemedText>
+              </Pressable>
+            )}
+
             <View style={[styles.card, styles.list, { backgroundColor: theme.backgroundElement }]}>
               {rows.map((row) => (
                 <View key={row.id} style={[styles.row, { borderColor: theme.border }]}>
@@ -241,6 +261,16 @@ export default function BagScreen() {
           />
         </View>
       )}
+
+      <DosageSheet
+        visible={bulk}
+        count={checked.length}
+        onClose={() => setBulk(false)}
+        onApply={(patch) => {
+          setRows((r) => r.map((row) => (row.checked ? applyDosage(row, patch) : row)));
+          setBulk(false);
+        }}
+      />
 
       <MedEditor
         visible={editing !== null}
@@ -373,6 +403,13 @@ const styles = StyleSheet.create({
   editLabel: {
     fontSize: 13,
     fontWeight: 700,
+  },
+  bulk: {
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   addRow: {
     minHeight: 52,

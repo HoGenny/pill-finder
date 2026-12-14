@@ -37,6 +37,13 @@ export function createStore<T>(key: string, initial: T) {
       await AsyncStorage.setItem(key, JSON.stringify(value));
       if (!fromSync) changeListeners.forEach((listener) => listener(key));
     },
+    /** 처음 값으로 되돌리고 기기 저장소에서도 지운다. 계정에는 올리지 않는다 (이 기기의 데이터 지우기). */
+    async reset() {
+      await load();
+      value = initial;
+      emit();
+      await AsyncStorage.removeItem(key);
+    },
     use(): T {
       return useSyncExternalStore(
         (listener) => {
@@ -57,6 +64,7 @@ type AnyStore = {
   ready: () => Promise<void>;
   get: () => unknown;
   set: (update: (current: unknown) => unknown, options?: { fromSync?: boolean }) => Promise<void>;
+  reset: () => Promise<void>;
 };
 
 /** 만들어진 저장소 전체 (계정 동기화가 키로 찾는다) */

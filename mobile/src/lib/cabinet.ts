@@ -33,6 +33,11 @@ export async function addGroup(meds: Med[], source: MedGroup['source']): Promise
   return group;
 }
 
+/** 묶음 안의 약들을 한꺼번에 바꾼다 (먹는 법 한 번에 정하기 등). */
+export function updateGroupMeds(id: string, update: (meds: Med[]) => Med[]) {
+  return store.set((groups) => groups.map((g) => (g.id === id ? { ...g, meds: update(g.meds) } : g)));
+}
+
 export function removeGroup(id: string) {
   return store.set((groups) => groups.filter((g) => g.id !== id));
 }

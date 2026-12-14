@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 
@@ -27,6 +27,16 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 const MAP_DELTA = 0.012;
 const MAP_PINS = 15;
+/** 목록을 한 번에 이만큼씩 보여 준다 ("더 보기") */
+const PAGE = 30;
+const RADIUS = 5000;
+
+const COUNT_LABEL: Record<Filter, string> = {
+  open: '지금 영업 중인 약국',
+  late: '오늘 밤 22시 넘어서까지 여는 약국',
+  holiday: '일요일·공휴일에 여는 약국',
+  all: '약국',
+};
 
 /** 1분마다, 그리고 탭에 돌아올 때마다 영업 여부를 다시 계산한다. */
 function useNow(): Date {
@@ -117,7 +127,18 @@ function Nearest({ lat, lon }: { lat: number; lon: number }) {
   const map = useRef<MapView>(null);
   const [filter, setFilter] = useState<Filter>('open');
   const [selected, setSelected] = useState<number | null>(null);
-  const list = nearby(lat, lon, now, { filter });
+  const [shown, setShown] = useState(PAGE);
+  // 5km 안에서 조건에 맞는 약국 전부 (가까운 순). 화면에는 shown곳까지만 그린다.
+  const all = useMemo(
+    () => nearby(lat, lon, now, { filter, limit: Infinity, radius: RADIUS }),
+    [lat, lon, now, filter],
+  );
+  const list = all.slice(0, shown);
+
+  const changeFilter = (next: Filter) => {
+    setFilter(next);
+    setShown(PAGE);
+  };
 
   // 위치가 더 정확해지면 지도도 따라간다 (처음 위치는 initialRegion).
   useEffect(() => {
@@ -150,7 +171,7 @@ function Nearest({ lat, lon }: { lat: number; lon: number }) {
               key={key}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
-              onPress={() => setFilter(key)}
+              onPress={() => changeFilter(key)}
               style={[
                 styles.filter,
                 on
@@ -194,17 +215,35 @@ function Nearest({ lat, lon }: { lat: number; lon: number }) {
           title="조건에 맞는 약국이 없어요"
           text="5km 안에서 찾았어요. 다른 조건을 골라 보세요."
           action={filter === 'all' ? undefined : '가까운 순으로 보기'}
-          onAction={() => setFilter('all')}
+          onAction={() => changeFilter('all')}
         />
       ) : (
-        list.map((item) => (
-          <Row
-            key={item.pharmacy.id}
-            item={item}
-            selected={item.pharmacy.id === selected}
-            onPress={() => select(item)}
-          />
-        ))
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.count}>
+            5km 안 {COUNT_LABEL[filter]} {all.length.toLocaleString()}곳
+          </ThemedText>
+          {list.map((item) => (
+            <Row
+              key={item.pharmacy.id}
+              item={item}
+              selected={item.pharmacy.id === selected}
+              onPress={() => select(item)}
+            />
+          ))}
+          {all.length > list.length && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShown((n) => n + PAGE)}
+              style={({ pressed }) => [
+                styles.more,
+                { backgroundColor: theme.backgroundElement, opacity: pressed ? 0.6 : 1 },
+              ]}>
+              <ThemedText style={[styles.smallButtonText, { color: theme.accent }]}>
+                더 보기 ({(all.length - list.length).toLocaleString()}곳 남음)
+              </ThemedText>
+            </Pressable>
+          )}
+        </>
       )}
 
       <ThemedText themeColor="textSecondary" style={styles.footnote}>
@@ -423,6 +462,18 @@ const styles = StyleSheet.create({
   messageButtonText: {
     fontSize: 15,
     fontWeight: 700,
+  },
+  count: {
+    fontSize: 13,
+    fontWeight: 700,
+    paddingHorizontal: 4,
+    paddingTop: 4,
+  },
+  more: {
+    height: 48,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   footnote: {
     fontSize: 12,

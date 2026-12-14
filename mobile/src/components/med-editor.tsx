@@ -143,7 +143,126 @@ function EditorBody({ med, onSave, onDelete, onClose }: Omit<Props, 'visible'>) 
   );
 }
 
+/** 한 번에 바꿀 먹는 법. 비워 둔 항목은 약마다 원래 값을 그대로 둔다. */
+export type DosagePatch = { dose?: string; perDay?: number; timing?: string; days?: number };
+
+/** 패치를 약 하나에 적용한다. */
+export function applyDosage<T extends Med>(med: T, patch: DosagePatch): T {
+  return {
+    ...med,
+    ...(patch.dose !== undefined && { dose: patch.dose }),
+    ...(patch.perDay !== undefined && { perDay: patch.perDay }),
+    ...(patch.timing !== undefined && { timing: patch.timing }),
+    ...(patch.days !== undefined && { days: patch.days }),
+  };
+}
+
+type DosageSheetProps = {
+  visible: boolean;
+  /** 적용할 약 수 (버튼 문구에 쓴다) */
+  count: number;
+  onApply: (patch: DosagePatch) => void;
+  onClose: () => void;
+};
+
+/** 약봉투 하나에 든 약들의 먹는 법을 한 번에 정하는 시트. 약봉투는 보통 모든 약을 같은 방법으로 먹는다. */
+export function DosageSheet({ visible, count, onApply, onClose }: DosageSheetProps) {
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      {visible && <DosageBody count={count} onApply={onApply} onClose={onClose} />}
+    </Modal>
+  );
+}
+
+function DosageBody({ count, onApply, onClose }: Omit<DosageSheetProps, 'visible'>) {
+  const theme = useTheme();
+  const [dose, setDose] = useState('');
+  const [perDay, setPerDay] = useState<number>();
+  const [timing, setTiming] = useState<string>();
+  const [days, setDays] = useState('');
+
+  const input = [styles.input, { color: theme.text, backgroundColor: theme.background, borderColor: theme.border }];
+  const dayCount = Number.parseInt(days, 10);
+  const patch: DosagePatch = {
+    dose: dose.trim() || undefined,
+    perDay,
+    timing,
+    days: Number.isFinite(dayCount) && dayCount > 0 ? dayCount : undefined,
+  };
+  const empty = Object.values(patch).every((v) => v === undefined);
+
+  return (
+    <View style={[styles.sheet, { backgroundColor: theme.background }]}>
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12}>
+          <ThemedText style={{ color: theme.accent }}>취소</ThemedText>
+        </Pressable>
+        <ThemedText style={styles.title}>먹는 법 한 번에 정하기</ThemedText>
+        <View style={styles.headerSpacer} />
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ThemedText themeColor="textSecondary" style={styles.hint}>
+          고른 항목만 약 {count}개에 똑같이 넣어요. 비워 둔 항목은 약마다 원래 값을 그대로 둬요.
+        </ThemedText>
+        <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
+          <Field label="1회 먹는 양">
+            <TextInput
+              value={dose}
+              onChangeText={setDose}
+              placeholder="예: 1정 (비워 두면 그대로)"
+              placeholderTextColor={theme.textSecondary}
+              style={input}
+            />
+          </Field>
+          <Field label="하루 몇 번">
+            <View style={styles.chips}>
+              {PER_DAY.map((n) => (
+                <Chip
+                  key={n}
+                  label={`${n}번`}
+                  selected={perDay === n}
+                  onPress={() => setPerDay(perDay === n ? undefined : n)}
+                />
+              ))}
+            </View>
+          </Field>
+          <Field label="언제">
+            <View style={styles.chips}>
+              {TIMINGS.map((t) => (
+                <Chip
+                  key={t}
+                  label={t}
+                  selected={timing === t}
+                  onPress={() => setTiming(timing === t ? undefined : t)}
+                />
+              ))}
+            </View>
+          </Field>
+          <Field label="며칠 치">
+            <TextInput
+              value={days}
+              onChangeText={(text) => setDays(text.replace(/\D/g, ''))}
+              placeholder="예: 3 (비워 두면 그대로)"
+              placeholderTextColor={theme.textSecondary}
+              keyboardType="number-pad"
+              style={input}
+            />
+          </Field>
+        </View>
+
+        <Button label={`약 ${count}개에 적용`} disabled={empty || count === 0} onPress={() => onApply(patch)} />
+      </ScrollView>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  hint: {
+    fontSize: 13,
+    lineHeight: 19,
+    paddingHorizontal: 4,
+  },
   sheet: {
     flex: 1,
   },

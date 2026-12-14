@@ -1,0 +1,35 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Image } from 'expo-image';
+import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
+
+import { getAuth, signOut } from '@/lib/auth';
+import { stores } from '@/lib/store';
+
+/**
+ * 이 기기에 저장된 내 데이터. 첫 실행 소개를 봤는지(onboarding.v1)는 남겨서 지운 뒤에도 바로 앱을 쓸 수 있게 한다.
+ * - cabinet.v1 내 약통, reminders.v1 복약 알림·먹은 기록, history.v1 지난 알림
+ * - recalls.v1 회수 정보와 이미 알린 기록 (다음에 다시 받는다)
+ * - sync.meta.v1, auth.profile.v1 계정 동기화 기록과 닉네임
+ */
+const LOCAL_KEYS = ['cabinet.v1', 'reminders.v1', 'history.v1', 'recalls.v1', 'sync.meta.v1', 'auth.profile.v1'];
+
+/**
+ * 이 기기의 데이터를 지운다. 로그인 중이면 먼저 로그아웃해서, 비운 내 약통이 계정 백업을 덮어쓰지 않게 한다.
+ * 계정에 백업한 내용은 그대로라 다시 로그인하면 돌아온다.
+ */
+export async function clearLocalData() {
+  const auth = getAuth();
+  if (auth.status === 'signedIn' || auth.status === 'needsSignup') await signOut();
+
+  await Promise.all(LOCAL_KEYS.map((key) => stores.get(key)?.reset()));
+  await AsyncStorage.multiRemove(LOCAL_KEYS); // 아직 한 번도 읽지 않은 저장소까지
+
+  if (Platform.OS !== 'web') {
+    await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+    await Notifications.dismissAllNotificationsAsync().catch(() => {});
+    await Notifications.setBadgeCountAsync(0).catch(() => {});
+  }
+  // 약 사진 캐시 (식약처 제품 사진)
+  await Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]).catch(() => {});
+}

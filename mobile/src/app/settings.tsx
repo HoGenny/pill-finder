@@ -9,6 +9,7 @@ import { MaxContentWidth } from '@/constants/theme';
 import { pills } from '@/data/pills';
 import { useTheme } from '@/hooks/use-theme';
 import { Cancelled, deleteAccount, signOut, updateNickname, useAuth, type AuthState } from '@/lib/auth';
+import { clearLocalData } from '@/lib/local-data';
 import { dayKey } from '@/lib/store';
 import { syncNow, useSyncMeta } from '@/lib/sync';
 
@@ -30,12 +31,14 @@ function Row({
   href,
   onPress,
   last,
+  danger,
 }: {
   label: string;
   value?: ReactNode;
   href?: Href;
   onPress?: () => void;
   last?: boolean;
+  danger?: boolean;
 }) {
   const theme = useTheme();
   const press = onPress ?? (href ? () => router.push(href) : undefined);
@@ -49,7 +52,7 @@ function Row({
         !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: theme.border },
         { opacity: pressed ? 0.6 : 1 },
       ]}>
-      <ThemedText style={styles.rowLabel}>{label}</ThemedText>
+      <ThemedText style={[styles.rowLabel, danger && { color: theme.danger }]}>{label}</ThemedText>
       {typeof value === 'string' ? (
         <ThemedText themeColor="textSecondary" style={styles.rowValue}>
           {value}
@@ -152,6 +155,31 @@ export default function SettingsScreen() {
     ]);
   }
 
+  function confirmClear() {
+    const account = signedIn || auth.status === 'needsSignup';
+    Alert.alert(
+      '이 기기의 데이터를 지울까요?',
+      account
+        ? '이 기기에 저장된 내 약통·복약 알림·지난 알림을 지우고 로그아웃해요. 계정에 백업한 내용은 남아 있어서 다시 로그인하면 돌아와요.'
+        : '이 기기에 저장된 내 약통·복약 알림·지난 알림이 모두 지워지고 되돌릴 수 없어요. 예약된 복약 알림도 모두 꺼져요.',
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '지우기',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await clearLocalData();
+              Alert.alert('이 기기의 데이터를 지웠어요');
+            } catch {
+              Alert.alert('다 지우지 못했어요', '잠시 뒤에 다시 해 주세요.');
+            }
+          },
+        },
+      ],
+    );
+  }
+
   function confirmDelete() {
     Alert.alert(
       '계정을 삭제할까요?',
@@ -183,7 +211,7 @@ export default function SettingsScreen() {
       <ProfileCard auth={auth} />
 
       <Group title="내 데이터">
-        <Row label="저장 위치" value={signedIn ? '내 기기 + 계정' : '내 기기에만'} last={!signedIn} />
+        <Row label="저장 위치" value={signedIn ? '내 기기 + 계정' : '내 기기에만'} />
         {signedIn && (
           <Row
             label="마지막 백업"
@@ -201,9 +229,9 @@ export default function SettingsScreen() {
               await syncNow();
               setSyncing(false);
             }}
-            last
           />
         )}
+        <Row label="이 기기의 데이터 지우기" onPress={confirmClear} danger last />
       </Group>
 
       <Group title="정보">

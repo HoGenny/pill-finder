@@ -43,17 +43,18 @@ const store = createStore<State>('reminders.v1', { reminders: [], taken: {} });
 export const reminderStore = store;
 export const useReminders = store.use;
 
+/** 하루 횟수에 맞춰 켤 때: 1번 아침, 2번 아침·저녁, 3번 아침·점심·저녁, 4번 자기 전까지 */
+function slotsFor(perDay: number): SlotKey[] {
+  if (perDay >= 4) return ['morning', 'noon', 'evening', 'bedtime'];
+  if (perDay === 3) return ['morning', 'noon', 'evening'];
+  if (perDay === 2) return ['morning', 'evening'];
+  return ['morning'];
+}
+
 /** 약 묶음에 맞는 기본 알림: 하루 횟수만큼 아침부터 켜고, 복용 기준은 약봉투에 적힌 것을 쓴다. */
 export function defaultReminder(group: MedGroup): Reminder {
   const perDay = Math.max(1, ...group.meds.map((m) => m.perDay ?? 0));
-  const on: SlotKey[] =
-    perDay >= 4
-      ? ['morning', 'noon', 'evening', 'bedtime']
-      : perDay === 3
-        ? ['morning', 'noon', 'evening']
-        : perDay === 2
-          ? ['morning', 'evening']
-          : ['morning'];
+  const on = slotsFor(perDay);
   const timing = group.meds.find((m) => m.timing)?.timing;
   return {
     groupId: group.id,
@@ -73,6 +74,29 @@ export async function saveReminder(reminder: Reminder) {
     reminders: [...s.reminders.filter((r) => r.groupId !== reminder.groupId), reminder],
   }));
   await logEvent('reminder', isNew ? '복약 알림을 만들었어요' : '복약 알림을 바꿨어요');
+}
+
+/**
+ * 묶음의 먹는 법을 한 번에 바꾼 뒤 알림도 맞춘다. 바꾼 항목만 반영하고, 사용자가 바꿔 둔 시각은 그대로 둔다.
+ * - 하루 횟수 → 켜는 때 (1번 아침, 2번 아침·저녁 …)
+ * - 언제 → 복용 기준
+ * - 며칠 치 → 기간
+ */
+export async function matchReminderToDosage(
+  group: MedGroup,
+  changed: { perDay?: number; timing?: string; days?: number },
+) {
+  await store.ready();
+  const reminder = store.get().reminders.find((r) => r.groupId === group.id);
+  if (!reminder) return;
+  const next = { ...reminder };
+  if (changed.perDay !== undefined) {
+    const on = slotsFor(changed.perDay);
+    next.slots = reminder.slots.map((slot) => ({ ...slot, on: on.includes(slot.key) }));
+  }
+  if (changed.timing !== undefined && BASES.includes(changed.timing)) next.basis = changed.timing;
+  if (changed.days !== undefined) next.days = groupDays(group) ?? reminder.days;
+  if (JSON.stringify(next) !== JSON.stringify(reminder)) await saveReminder(next);
 }
 
 export function removeReminder(groupId: string) {
