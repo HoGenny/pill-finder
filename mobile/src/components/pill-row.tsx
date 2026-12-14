@@ -49,11 +49,18 @@ export function PillRow({ candidate, rank, showScore }: Props) {
           {[imprint && `각인 ${imprint}`, pill.shape, color].filter(Boolean).join(' · ')}
         </ThemedText>
       </View>
-      {showScore && score > 0 && (
-        <ThemedText type="smallBold" style={{ color: theme.accent }}>
-          {Math.round(score * 100)}%
-        </ThemedText>
-      )}
+      <View style={styles.side}>
+        {showScore && score >= 0.01 && (
+          <ThemedText type="smallBold" style={{ color: theme.accent }}>
+            {Math.round(score * 100)}%
+          </ThemedText>
+        )}
+        {showScore && candidate.imprint && (
+          <View style={[styles.badge, { backgroundColor: theme.accentSoft }]}>
+            <ThemedText style={[styles.badgeText, { color: theme.accent }]}>각인 일치</ThemedText>
+          </View>
+        )}
+      </View>
     </Pressable>
   );
 }
@@ -78,5 +85,19 @@ const styles = StyleSheet.create({
   body: {
     flex: 1,
     gap: 2,
+  },
+  side: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  badge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  badgeText: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: 700,
   },
 });

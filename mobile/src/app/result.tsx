@@ -24,16 +24,16 @@ export default function ResultScreen() {
   const { uri } = useLocalSearchParams<{ uri?: string }>();
   const theme = useTheme();
   // 어느 사진의 결과인지 함께 저장해서, 사진이 바뀌면 이전 결과 대신 로딩을 보여 준다.
-  const [result, setResult] = useState<{ uri: string; candidates: Candidate[] } | null>(null);
+  const [result, setResult] = useState<{ uri: string; candidates: Candidate[]; imprint: string | null } | null>(null);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
 
   useEffect(() => {
     if (!uri) return;
     let cancelled = false;
     recognize(uri, TOP_K)
-      .catch(() => [])
+      .catch(() => ({ candidates: [], imprint: null }))
       .then((found) => {
-        if (!cancelled) setResult({ uri, candidates: found });
+        if (!cancelled) setResult({ uri, ...found });
       });
     return () => {
       cancelled = true;
@@ -42,6 +42,7 @@ export default function ResultScreen() {
 
   const loading = Boolean(uri) && result?.uri !== uri;
   const candidates = useMemo(() => (uri && result?.uri === uri ? result.candidates : []), [uri, result]);
+  const readImprint = uri && result?.uri === uri ? result.imprint : null;
 
   const filtering = hasFilters(filters);
   const { items: shown, total } = useMemo(
@@ -81,8 +82,25 @@ export default function ResultScreen() {
 
         {uri && !loading && (
           <Notice>
-            {`${candidates.length > 0 && candidates[0].score < CONFIDENT ? '이 사진은 확신이 낮아요. ' : ''}사진으로는 지금 ${recognizableCount}종의 약을 알아봐요. 처음 보는 약은 비슷한 다른 약으로 나올 수 있으니 각인과 모양을 꼭 함께 확인하세요.`}
+            {`${candidates.length > 0 && candidates[0].score < CONFIDENT && !candidates[0].imprint ? '이 사진은 확신이 낮아요. ' : ''}사진 모양으로는 ${recognizableCount}종을 알아보고, 각인 글자가 읽히면 ${pills.length.toLocaleString()}종 전체에서 찾아요. 비슷한 약이 있을 수 있으니 각인과 모양을 꼭 함께 확인하세요.`}
           </Notice>
+        )}
+
+        {readImprint && !filtering && (
+          <View style={[styles.imprintRow, { backgroundColor: theme.backgroundElement }]}>
+            <View style={styles.photoText}>
+              <ThemedText type="small" themeColor="textSecondary">
+                사진에서 읽은 각인
+              </ThemedText>
+              <ThemedText type="smallBold">{readImprint}</ThemedText>
+            </View>
+            <Button
+              label="이 각인으로 더 찾기"
+              variant="secondary"
+              onPress={() => setFilters({ ...emptyFilters, imprint: readImprint })}
+              style={[styles.imprintButton, { backgroundColor: theme.accentSoft }]}
+            />
+          </View>
         )}
 
         <View style={styles.section}>
@@ -184,6 +202,17 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: Spacing.two,
+  },
+  imprintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three - 4,
+    padding: Spacing.three - 4,
+    borderRadius: 16,
+  },
+  imprintButton: {
+    minHeight: 40,
+    paddingHorizontal: Spacing.three - 4,
   },
   loading: {
     flexDirection: 'row',

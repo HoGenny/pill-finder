@@ -31,8 +31,10 @@ export type Pill = {
   sample?: boolean;
 };
 
-/** 인식 결과 후보 하나. score는 0~1 사이의 확신도다. */
+/** 인식 결과 후보 하나. score는 사진 모델의 0~1 사이 확신도다 (모델이 모르는 약이면 0). */
 export type Candidate = {
   pill: Pill;
   score: number;
+  /** 사진에서 읽은 글자가 이 약의 각인과 맞았다 */
+  imprint?: boolean;
 };
