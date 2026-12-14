@@ -157,8 +157,9 @@ def build(raw: list[dict]) -> dict:
 
     # 1) 약 하나마다: 술 관련 문장 (내 약통·약 정보 화면에서 쓴다)
     alcohol: dict[str, list[str]] = {}
-    # 2) 증상별 성분 묶음: 같은 주성분 조합의 약끼리 모은다
-    groups: dict[str, dict[tuple[str, ...], dict]] = {name: {} for name in SYMPTOMS}
+    # 2) 두통·생리통 진통제 성분 묶음: 같은 계열(없으면 같은 주성분 조합)의 약끼리 모은다.
+    #    진통제 효능에는 두통과 생리통이 대개 함께 적혀 있어 한 목록으로 만들고, 약마다 어느 증상이 적혔는지 남긴다.
+    groups: dict[tuple[str, ...], dict] = {}
     covered = 0
     updated = ""
 
@@ -178,54 +179,59 @@ def build(raw: list[dict]) -> dict:
         product = products.get(seq)
         if not product or not product[0]:
             continue  # 주성분을 모르면 묶을 수 없다
+        symptoms = symptoms_of(item)
+        if not symptoms:
+            continue
         names = sorted({ingredient_names[i] for i in product[0]})
         # '아세트아미노펜 제피세립'처럼 제형 이름이 붙은 성분도 같은 계열
         family = next((f for f in FAMILIES if any(n.startswith(f) for n in names)), None)
+        # 진통 계열이 아닌 약은 생리통 진경제(부틸스코폴라민 등)만 남긴다. 두통만 적힌 한방 감기약 등은 뺀다.
+        if family is None and "period" not in symptoms:
+            continue
         key = (family,) if family else tuple(names)
-        for symptom in symptoms_of(item):
-            group = groups[symptom].setdefault(
-                key, {"family": family, "products": [], "combos": {}, "topics": {t: Counter() for t in TOPICS}}
-            )
-            group["products"].append(seq)
-            others = [n for n in names if n != family] if family else []
-            if others:
-                group["combos"][seq] = others
-            for topic, found in topics.items():
-                group["topics"][topic].update(found)
+        group = groups.setdefault(
+            key, {"family": family, "products": [], "combos": {}, "only": {}, "topics": {t: Counter() for t in TOPICS}}
+        )
+        group["products"].append(seq)
+        others = [n for n in names if n != family] if family else []
+        if others:
+            group["combos"][seq] = others
+        if len(symptoms) == 1:
+            group["only"][seq] = symptoms[0]
+        for topic, found in topics.items():
+            group["topics"][topic].update(found)
 
-    guide = {}
-    for symptom, by_key in groups.items():
-        out = []
-        # 계열 먼저 (FAMILIES 순서가 아니라 가나다순: 순서가 권하는 순위로 읽히지 않게), 그다음 기타 조합
-        ordered = sorted(by_key.items(), key=lambda kv: (kv[1]["family"] is None, kv[0]))
-        for key, group in ordered:
-            # 두통은 진통 성분 계열만 (한방 감기약 등은 빼고), 생리통은 진경제(부틸스코폴라민 등)도 함께 보여 준다.
-            if symptom == "headache" and group["family"] is None:
-                continue
-            notes = {topic: top_sentences(counter) for topic, counter in group["topics"].items() if counter}
-            products_ = sorted(group["products"], key=lambda seq: (seq in group["combos"], pills[seq]["name"]))
-            out.append(
-                {
-                    "name": group["family"] or "+".join(key),
-                    "family": group["family"] is not None,
-                    # 그 성분만 든 약이 앞, 다른 성분이 함께 든 약(combos: 약 → 함께 든 성분)이 뒤
-                    "products": products_,
-                    "combos": group["combos"],
-                    "notes": notes,
-                }
-            )
-        guide[symptom] = out
+    pain = []
+    # 계열 먼저 (FAMILIES 순서가 아니라 가나다순: 순서가 권하는 순위로 읽히지 않게), 그다음 기타 성분
+    for key, group in sorted(groups.items(), key=lambda kv: (kv[1]["family"] is None, kv[0])):
+        notes = {topic: top_sentences(counter) for topic, counter in group["topics"].items() if counter}
+        products_ = sorted(group["products"], key=lambda seq: (seq in group["combos"], pills[seq]["name"]))
+        counts = {s: sum(1 for seq in products_ if group["only"].get(seq, s) == s) for s in SYMPTOMS}
+        pain.append(
+            {
+                "name": group["family"] or "+".join(key),
+                "family": group["family"] is not None,
+                # 그 성분만 든 약이 앞, 다른 성분이 함께 든 약(combos: 약 → 함께 든 성분)이 뒤
+                "products": products_,
+                "combos": group["combos"],
+                # 효능에 두 증상 중 하나만 적힌 약: 약 → 'headache' | 'period'. 없는 약은 둘 다 적혀 있다.
+                "only": group["only"],
+                # 효능에 그 증상이 적힌 약 수
+                "counts": counts,
+                "notes": notes,
+            }
+        )
 
     print(f"e약은요 {len(raw)}개 중 낱알식별 목록에 있는 약 {covered}개, 술 관련 문장이 있는 약 {len(alcohol)}개")
-    for symptom, groups_ in guide.items():
-        print(f"  {symptom}: 성분 묶음 {len(groups_)}개, 약 {sum(len(g['products']) for g in groups_)}개")
+    for g in pain:
+        print(f"  {g['name']}: 약 {len(g['products'])}개, 두통 {g['counts']['headache']} · 생리통 {g['counts']['period']}")
 
     return {
         "source": "식품의약품안전처 의약품개요정보(e약은요)",
         "updated": updated or dt.date.today().isoformat(),
         "covered": sorted(str(i.get("itemSeq")) for i in raw if str(i.get("itemSeq")) in pills),
         "alcohol": alcohol,
-        "guide": guide,
+        "pain": pain,
     }
 
 

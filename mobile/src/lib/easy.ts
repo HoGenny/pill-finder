@@ -18,6 +18,8 @@ type RawGroup = {
   family: boolean;
   products: string[];
   combos: Record<string, string[]>;
+  only: Record<string, Symptom>;
+  counts: Record<Symptom, number>;
   notes: Partial<Record<Topic, string[]>>;
 };
 type RawData = {
@@ -25,7 +27,8 @@ type RawData = {
   updated: string;
   covered: string[];
   alcohol: Record<string, string[]>;
-  guide: Record<Symptom, RawGroup[]>;
+  /** 두통·생리통 진통제 성분 묶음 (진통제 효능에는 둘이 대개 함께 적혀 있어 한 목록이다) */
+  pain: RawGroup[];
 };
 
 // JSON 타입 추론은 키마다 다른 모양을 만들어 한 번 unknown을 거친다.
@@ -92,15 +95,19 @@ export type GuideGroup = {
   products: Pill[];
   /** 다른 성분이 함께 든 약: 약 id → 함께 든 성분 */
   combos: Record<string, string[]>;
+  /** 효능에 두통·생리통 중 하나만 적힌 약: 약 id → 그 증상. 없는 약은 둘 다 적혀 있다. */
+  only: Record<string, Symptom>;
+  /** 효능에 그 증상이 적힌 약 수 */
+  counts: Record<Symptom, number>;
   /** 이 계열 약들의 설명서에 공통으로 많이 적힌 문장 (주제별 최대 3개) */
   notes: Partial<Record<Topic, string[]>>;
   /** 내 약통과 비교할 대표 약 (그 성분만 든 첫 약, 없으면 첫 약) */
   representative: Pill;
 };
 
-/** 증상별 성분 계열. 가나다순이며, 순서는 권하는 순위가 아니다. */
-export function guideFor(symptom: Symptom): GuideGroup[] {
-  return data.guide[symptom]
+/** 효능에 두통이나 생리통이 적힌 일반의약품의 성분 계열. 가나다순이며, 순서는 권하는 순위가 아니다. */
+export function painGuide(): GuideGroup[] {
+  return data.pain
     .map((g) => {
       const products = g.products.map((id) => findPill(id)).filter((p): p is Pill => !!p);
       const representative = products.find((p) => !(p.id in g.combos)) ?? products[0];

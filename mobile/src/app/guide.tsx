@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Chip } from '@/components/chip';
@@ -17,7 +17,7 @@ import {
   conflictsWith,
   EASY_SOURCE,
   EASY_UPDATED,
-  guideFor,
+  painGuide,
   SYMPTOM_LABEL,
   TOPIC_LABEL,
   type AlcoholCheck,
@@ -28,18 +28,21 @@ import {
 import { josa, type CheckedMed, type Finding } from '@/lib/interactions';
 import { openResult } from '@/lib/photo';
 
-type Tab = 'alcohol' | Symptom;
+type Tab = 'alcohol' | 'pain';
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'alcohol', label: '술 마셨을 때' },
-  { key: 'headache', label: '두통' },
-  { key: 'period', label: '생리통' },
+  { key: 'pain', label: '두통·생리통' },
 ];
 
-const parseTab = (value?: string): Tab => (value === 'headache' || value === 'period' ? value : 'alcohol');
+// 예전 주소(tab=headache, tab=period)도 두통·생리통 탭으로 연다.
+const parseTab = (value?: string): Tab =>
+  value === 'pain' || value === 'headache' || value === 'period' ? 'pain' : 'alcohol';
 
 /** 상품 목록을 접어 둘 때 보이는 수 */
 const FOLDED = 5;
+
+const SYMPTOMS: Symptom[] = ['headache', 'period'];
 
 type CabinetMed = CheckedMed & { from: string };
 
@@ -63,24 +66,22 @@ function cabinetMeds(groups: MedGroup[]): CabinetMed[] {
 /** 계열끼리 함께 먹을 때의 주의 한 줄 */
 type PairLine = { text: string; danger: boolean };
 
-// 안내 자료는 앱에 들어 있는 고정 데이터라 증상마다 한 번만 만든다.
-const guideCache = new Map<Symptom, { groups: GuideGroup[]; pairs: PairLine[] }>();
+// 안내 자료는 앱에 들어 있는 고정 데이터라 한 번만 만든다.
+let guideCache: { groups: GuideGroup[]; pairs: PairLine[] } | null = null;
 
 // 한글 이름은 유니코드 순서가 곧 가나다순이라 코드 값으로 비교한다 (기기 언어 설정과 상관없이 같은 순서).
 const byName = (a: GuideGroup, b: GuideGroup) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
-function guideData(symptom: Symptom) {
-  const cached = guideCache.get(symptom);
-  if (cached) return cached;
+function guideData() {
+  if (guideCache) return guideCache;
   // 화면에 '가나다순'이라고 적으므로 계열이 아닌 성분도 함께 이름순으로 둔다.
-  const groups = [...guideFor(symptom)].sort(byName);
+  const groups = [...painGuide()].sort(byName);
   const findings: Finding[] = [];
   for (let i = 0; i < groups.length; i++) {
     for (let j = i + 1; j < groups.length; j++) findings.push(...conflictsBetween(groups[i], groups[j]));
   }
-  const data = { groups, pairs: pairLines(findings) };
-  guideCache.set(symptom, data);
-  return data;
+  guideCache = { groups, pairs: pairLines(findings) };
+  return guideCache;
 }
 
 const openPill = (id: string) => router.push({ pathname: '/pill/[id]', params: { id } });
@@ -91,7 +92,6 @@ export default function GuideScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<Tab>(() => parseTab(params.tab));
   const [drank, setDrank] = useState(false);
-  const scroll = useRef<ScrollViewInstance>(null);
 
   // 다른 화면에서 /guide?tab=… 으로 다시 들어오면 그 탭으로 바꾼다.
   const [handledTab, setHandledTab] = useState(params.tab);
@@ -107,12 +107,12 @@ export default function GuideScreen() {
     setTab(next);
     // 주소의 tab도 맞춰 두어야 같은 탭 링크로 다시 들어올 때 바뀐 것으로 알아챈다.
     router.setParams({ tab: next });
-    scroll.current?.scrollTo({ y: 0, animated: false });
   };
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+      {/* 탭마다 새로 그려 늘 맨 위에서 시작한다. 헤더 높이만큼 안쪽 여백이 있어 scrollTo({ y: 0 })은 헤더 아래로 밀린다. */}
+      <ScrollView key={tab} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
         <View style={styles.chips} accessibilityRole="tablist">
           {TABS.map((t) => (
             <Chip key={t.key} label={t.label} selected={tab === t.key} onPress={() => change(t.key)} />
@@ -124,11 +124,11 @@ export default function GuideScreen() {
             mine={mine}
             onHeadache={() => {
               setDrank(true);
-              change('headache');
+              change('pain');
             }}
           />
         ) : (
-          <SymptomGuide key={tab} symptom={tab} mine={mine} drank={drank} onDrank={setDrank} />
+          <PainGuide mine={mine} drank={drank} onDrank={setDrank} />
         )}
 
         <AskPharmacist tab={tab} drank={drank} />
@@ -214,7 +214,7 @@ function AlcoholGuide({ mine, onHeadache }: { mine: CabinetMed[]; onHeadache: ()
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="오늘 술 마셨고 머리가 아파요. 두통 안내 보기"
+        accessibilityLabel="오늘 술 마셨고 머리가 아파요. 두통·생리통 안내 보기"
         onPress={onHeadache}
         style={({ pressed }) => [
           styles.shortcut,
@@ -223,7 +223,7 @@ function AlcoholGuide({ mine, onHeadache }: { mine: CabinetMed[]; onHeadache: ()
         <View style={styles.flex}>
           <ThemedText style={styles.cardTitle}>오늘 술 마셨고 머리가 아파요</ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.small}>
-            두통 안내에서 진통제 설명서의 술 관련 문장을 먼저 보여 줘요
+            두통·생리통 안내에서 진통제 설명서의 술 관련 문장을 먼저 보여 줘요
           </ThemedText>
         </View>
         <Icon name="chevron" size={18} color={theme.textSecondary} strokeWidth={2} />
@@ -317,23 +317,21 @@ function ListRow({
 
 /* ───────────── 두통 · 생리통 ───────────── */
 
-function SymptomGuide({
-  symptom,
+function PainGuide({
   mine,
   drank,
   onDrank,
 }: {
-  symptom: Symptom;
   mine: CabinetMed[];
   drank: boolean;
   onDrank: (value: boolean) => void;
 }) {
   const theme = useTheme();
-  const { groups, pairs } = guideData(symptom);
+  const { groups, pairs } = guideData();
   // 내 약통과 겹치는 조합은 약통이 바뀔 때만 다시 찾는다.
   const conflicts = useMemo(() => {
     const meds = mine.map(({ pillId, name }) => ({ pillId, name }));
-    return guideData(symptom).groups.map((g) => {
+    return guideData().groups.map((g) => {
       const findings = conflictsWith(g, meds);
       // conflictsWith는 대표 약과 같은 약을 비교에서 빼므로, 이 계열의 약이 내 약통에 그대로 있으면 따로 알린다.
       const mentioned = new Set(findings.flatMap((f) => f.meds.map((m) => m.pillId)));
@@ -341,13 +339,13 @@ function SymptomGuide({
       const same = meds.filter((m) => m.pillId && ids.has(m.pillId) && !mentioned.has(m.pillId));
       return { findings, same };
     });
-  }, [symptom, mine]);
+  }, [mine]);
 
   return (
     <>
       <ThemedText themeColor="textSecondary" style={styles.intro}>
-        효능에 {SYMPTOM_LABEL[symptom]}이 적힌 일반의약품을 성분 계열별로 모았어요. 순서는 가나다순이며 권하는 순서가
-        아니에요.
+        효능에 두통이나 생리통이 적힌 일반의약품을 성분 계열별로 모았어요. 진통제 설명서에는 두 증상이 대개 함께 적혀
+        있어 한곳에 모았고, 계열마다 효능에 적힌 증상을 표시했어요. 순서는 가나다순이며 권하는 순서가 아니에요.
       </ThemedText>
 
       <View style={[styles.toggleRow, { backgroundColor: theme.backgroundElement }]}>
@@ -482,6 +480,21 @@ function GroupCard({
         <ThemedText themeColor="textSecondary" style={styles.small}>
           이 성분 약 {group.products.length}개{comboCount > 0 ? ` (다른 성분이 함께 든 약 ${comboCount}개)` : ''}
         </ThemedText>
+        <View style={styles.tags}>
+          {SYMPTOMS.filter((s) => group.counts[s] > 0).map((s) => (
+            <Tag
+              key={s}
+              small
+              label={
+                group.counts[s] === group.products.length
+                  ? `효능: ${SYMPTOM_LABEL[s]}`
+                  : `효능: ${SYMPTOM_LABEL[s]} (${group.counts[s]}개)`
+              }
+              color={theme.accent}
+              background={theme.accentSoft}
+            />
+          ))}
+        </View>
       </View>
 
       {findings.map((finding, i) => {
@@ -545,12 +558,19 @@ function GroupCard({
         <View style={[styles.list, { borderColor: theme.border }]}>
           {shown.map((pill, i) => {
             const others = group.combos[pill.id];
+            const only = group.only[pill.id];
+            const caption = [
+              others ? `함께 든 성분: ${others.join(', ')}` : '',
+              only ? `효능에 ${SYMPTOM_LABEL[only]}만 적힘` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
             return (
               <ListRow
                 key={pill.id}
                 first={i === 0}
                 title={shortName(pill.name)}
-                caption={others ? `함께 든 성분: ${others.join(', ')}` : undefined}
+                caption={caption || undefined}
                 onPress={() => openPill(pill.id)}
               />
             );
@@ -580,10 +600,8 @@ function questionsFor(tab: Tab, drank: boolean): string[] {
   switch (tab) {
     case 'alcohol':
       return ['지금 먹는 약(내 약통)이 있는데 술을 마셔도 될까요?', '술을 마셨는데 언제부터 약을 먹어도 될까요?'];
-    case 'headache':
-      return [mine, alcohol, '두통이 자주 있는데 어떤 성분이 맞을까요?'];
-    case 'period':
-      return [mine, '생리통이 심한데 어떤 성분이 맞을까요?', ...(drank ? [alcohol] : [])];
+    case 'pain':
+      return [mine, ...(drank ? [alcohol] : []), '두통(생리통)이 자주 있는데 어떤 성분이 맞을까요?'];
   }
 }
 

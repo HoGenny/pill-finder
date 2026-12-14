@@ -169,7 +169,7 @@ export default function HomeScreen() {
       </View>
 
       <Card
-        label="상황별 약 안내. 술 마셨을 때, 두통, 생리통"
+        label="상황별 약 안내. 술 마셨을 때, 두통·생리통"
         onPress={() => router.push('/guide')}
         style={styles.rowCard}>
         <View style={[styles.rowIcon, { backgroundColor: theme.accentSoft }]}>
@@ -178,7 +178,7 @@ export default function HomeScreen() {
         <View style={styles.rowText}>
           <ThemedText style={styles.cardTitle}>상황별 약 안내</ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.caption}>
-            술 마셨을 때 · 두통 · 생리통
+            술 마셨을 때 · 두통·생리통
           </ThemedText>
         </View>
         <Icon name="chevron" size={18} color={theme.textSecondary} strokeWidth={2} />
