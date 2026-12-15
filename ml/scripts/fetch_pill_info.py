@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import sys
@@ -35,6 +36,9 @@ APP_OUT = ROOT / "mobile" / "src" / "data" / "pills.json"
 
 ENDPOINT = "https://apis.data.go.kr/1471000/MdcinGrnIdntfcInfoService03/getMdcinGrnIdntfcInfoList03"
 PAGE_SIZE = 100
+RETRIES = 5
+# 서버가 응답 없이 연결을 끊거나(RemoteDisconnected) 받는 중에 끊기면(IncompleteRead) URLError로 오지 않는다.
+NETWORK_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException)
 
 
 def load_service_key() -> str:
@@ -53,12 +57,12 @@ def load_service_key() -> str:
     return urllib.parse.unquote(key)
 
 
-def fetch_page(key: str, page: int, retries: int = 3) -> dict:
+def fetch_page(key: str, page: int, retries: int = RETRIES) -> dict:
     query = urllib.parse.urlencode({"serviceKey": key, "pageNo": page, "numOfRows": PAGE_SIZE, "type": "json"})
     return fetch_page_url(f"{ENDPOINT}?{query}", retries)
 
 
-def fetch_page_url(url: str, retries: int = 3) -> dict:
+def fetch_page_url(url: str, retries: int = RETRIES) -> dict:
     """요청 주소 하나를 받아 JSON으로 돌려준다. 네트워크 오류는 잠시 쉬었다 다시 시도한다."""
     for attempt in range(1, retries + 1):
         try:
@@ -69,11 +73,12 @@ def fetch_page_url(url: str, retries: int = 3) -> dict:
             except json.JSONDecodeError:
                 # 인증 오류는 JSON이 아니라 XML로 온다.
                 raise RuntimeError(f"API가 JSON이 아닌 응답을 보냈습니다 (인증키 확인 필요):\n{text[:500]}")
-        except (urllib.error.URLError, TimeoutError) as err:
+        except NETWORK_ERRORS as err:
             if attempt == retries:
                 raise
-            print(f"  요청 실패({err}), {attempt * 2}초 뒤 다시 시도", file=sys.stderr)
-            time.sleep(attempt * 2)
+            wait = 2**attempt  # 2, 4, 8, 16초
+            print(f"  요청 실패({err}), {wait}초 뒤 다시 시도", file=sys.stderr)
+            time.sleep(wait)
     raise AssertionError("unreachable")
 
 

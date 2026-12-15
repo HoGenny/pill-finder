@@ -3,7 +3,13 @@
 실행: python3 -I ml/scripts/test_fetch_pill_info.py
 """
 
+import contextlib
+import http.client
 import importlib.util
+import io
+import socketserver
+import threading
+import types
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("fetch", Path(__file__).with_name("fetch_pill_info.py"))
@@ -42,4 +48,35 @@ assert pill["id"] == "TEST001" and pill["imprintBack"] == "" and pill["colorBack
 assert pill["imageUrl"] == "https://example.invalid/t.jpg"
 assert "imageUrl" not in fetch.to_app_pill({**ITEM, "ITEM_IMAGE": ""})
 
-print("ok: 4개 확인 통과")
+# 5) 서버가 응답 없이 끊거나 받는 중에 끊기면 다시 시도하고, 끝까지 안 되면 그 오류를 올린다
+class Server(socketserver.BaseRequestHandler):
+    replies: list[bytes] = []
+    hits = 0
+
+    def handle(self):
+        self.request.recv(65536)
+        Server.hits += 1
+        self.request.sendall(Server.replies.pop(0) if Server.replies else b"")
+
+
+waits: list[float] = []
+fetch.time = types.SimpleNamespace(sleep=waits.append)
+with socketserver.TCPServer(("127.0.0.1", 0), Server) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    cut = b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n{"
+    Server.replies = [b"", cut, b'HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n{"a": 1}']
+    with contextlib.redirect_stderr(io.StringIO()):
+        assert fetch.fetch_page_url(url) == {"a": 1}
+        assert Server.hits == 3 and waits == [2, 4], (Server.hits, waits)
+
+        Server.hits = 0
+        try:
+            fetch.fetch_page_url(url)
+            raise SystemExit("끊긴 채로 끝났는데 오류가 나지 않았습니다")
+        except http.client.RemoteDisconnected as err:
+            assert isinstance(err, fetch.NETWORK_ERRORS)
+        assert Server.hits == fetch.RETRIES, Server.hits
+    server.shutdown()
+
+print("ok: 5개 확인 통과")

@@ -103,7 +103,7 @@ def main() -> None:
         sys.exit(str(err))
     except urllib.error.HTTPError as err:
         sys.exit(f"식약처 API가 HTTP {err.code} ({err.reason})로 거절했습니다.")
-    except (urllib.error.URLError, TimeoutError) as err:
+    except pill_info.NETWORK_ERRORS as err:
         reason = getattr(err, "reason", err)
         sys.exit(f"식약처 API에 연결하지 못했습니다: {reason}")
     if len(items) < MIN_EXPECTED:
