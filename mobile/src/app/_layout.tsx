@@ -97,8 +97,6 @@ export default function RootLayout() {
         <Stack.Screen name="bag" options={{ title: '약봉투 등록' }} />
         <Stack.Screen name="reminder/[groupId]" options={{ title: '복약 알림' }} />
         <Stack.Screen name="reminder-times" options={{ title: '복약 알림 시각 맞추기' }} />
-        <Stack.Screen name="interaction" options={{ title: '같이 먹어도 될까?' }} />
-        <Stack.Screen name="guide" options={{ title: '상황별 약 안내' }} />
         <Stack.Screen
           name="onboarding"
           options={{ headerShown: false, presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}

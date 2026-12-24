@@ -21,7 +21,7 @@ export const Colors = {
     onAccent: '#FFFFFF',
     warningBackground: '#FFF4E0',
     warningText: '#7A4B00',
-    // 같이 먹어도 될까?: 금기(빨강), 주의(주황), 괜찮음(초록)
+    // 회수 대상·지우기(빨강), 주의(주황), 영업 중·괜찮음(초록)
     danger: '#C42B1C',
     dangerSoft: '#FDECEA',
     caution: '#B93A0A',

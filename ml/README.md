@@ -142,17 +142,17 @@ cd ml
 
 ## 상황별 약 안내 데이터 (e약은요)
 
-`scripts/fetch_easy_drug.py`는 식약처 e약은요(의약품개요정보)를 받아 앱의 "상황별 약 안내"가 읽는 `mobile/src/data/easy.json`을 만듭니다. 앱은 약을 고르거나 권하지 않고, 식약처 설명서 문장을 고치지 않고 그대로 보여 줍니다.
+`scripts/fetch_easy_drug.py`는 식약처 e약은요(의약품개요정보)를 받아 `ml/data/easy.json`을 만듭니다. "상황별 약 안내"는 앱 심사(지침 1.4.1) 때문에 1.0 빌드 3에서 뺐고, 이 데이터도 앱에 넣지 않습니다.
 
 ```bash
 python3 ml/scripts/fetch_easy_drug.py             # 받기 + 앱 데이터 만들기 (약 1분, 낱알식별·DUR 데이터를 먼저 만든 뒤)
 python3 ml/scripts/fetch_easy_drug.py --from-raw  # 받아 둔 원본(ml/data/easy_raw.json)으로 앱 데이터만 다시 만들기
 ```
 
-- **만드는 것:** 약마다 설명서의 술 관련 문장(`alcohol`), 두통·생리통 효능이 적힌 일반의약품을 진통 성분 계열별로 묶은 목록과 계열별 주의 문장(술·위장·간·임신 수유, `pain`). 진통제 효능에는 두통과 생리통이 대개 함께 적혀 있어 한 목록으로 만들고, 약마다 둘 중 하나만 적혔는지(`only`)와 계열별 증상별 약 수(`counts`)를 남깁니다, 설명서가 있는 약 목록(`covered`, 앱에서 "설명서에 술 문장 없음"과 "설명서 정보 없음"을 가르는 데 씀).
+- **만드는 것:** 약마다 설명서의 술 관련 문장(`alcohol`), 두통·생리통 효능이 적힌 일반의약품을 진통 성분 계열별로 묶은 목록과 계열별 주의 문장(술·위장·간·임신 수유, `pain`). 진통제 효능에는 두통과 생리통이 대개 함께 적혀 있어 한 목록으로 만들고, 약마다 둘 중 하나만 적혔는지(`only`)와 계열별 증상별 약 수(`counts`)를 남깁니다, 설명서가 있는 약 목록(`covered`, "설명서에 술 문장 없음"과 "설명서 정보 없음"을 가르는 데 씀).
 - **빈 데이터 막기:** 받은 약이 `MIN_EXPECTED`(4,000개)보다 적으면 API가 잠깐 비정상 응답을 준 것으로 보고 저장하지 않고 멈춥니다.
 - **데이터 수 (2026-12-11 기준):** e약은요 4,755개 중 앱의 낱알식별 목록에 있는 약 2,758개, 그중 술 관련 문장이 있는 약 887개. 두통·생리통 진통제는 6개 묶음·약 245개(이름에 "(수출용)"이 붙은 수출 전용 약 4개는 국내에서 팔지 않아 빼고, "(수출명: …)"이 붙은 약은 국내에서도 팔아 남김; 효능에 생리통도 적힌 약이 대부분이라 두 증상을 한 목록으로 합침; 클로닉신은 두통만, 부틸스코폴라민은 생리통만). 묶음 순서는 가나다순이고 순위가 아닙니다.
-- **출처:** 식품의약품안전처 의약품개요정보(e약은요), 공공데이터포털. 앱 화면에는 "식약처 e약은요 기준"과 데이터 날짜를 함께 적습니다. 대부분의 전문의약품(처방약)은 e약은요에 없어서 앱은 "설명서 정보가 없는 약"으로 보여 주고 의사·약사에게 물어보도록 안내합니다.
+- **출처:** 식품의약품안전처 의약품개요정보(e약은요), 공공데이터포털. 대부분의 전문의약품(처방약)은 e약은요에 없습니다.
 
 ## 스크립트
 
@@ -161,10 +161,10 @@ python3 ml/scripts/fetch_easy_drug.py --from-raw  # 받아 둔 원본(ml/data/ea
 | `python3 -I ml/scripts/test_fetch_pill_info.py` | API 응답 변환 테스트 (네트워크 불필요) |
 | `python3 ml/scripts/fetch_pill_info.py --max-pages 1` | 100개만 받아 인증키 확인 |
 | `python3 ml/scripts/fetch_pill_info.py` | 전체 받기 (약 3분). 원본은 `ml/data/pill_info_raw.json`, 앱 데이터는 `mobile/src/data/pills.json`에 저장 |
-| `python3 ml/scripts/fetch_dur.py` | 주성분·DUR 받기 (약 3분, 낱알식별을 먼저 받은 뒤). 원본은 `ml/data/`, 앱 데이터는 `mobile/src/data/dur.json`에 저장 |
+| `python3 ml/scripts/fetch_dur.py` | 주성분·DUR 받기 (약 3분, 낱알식별을 먼저 받은 뒤). 원본과 병용금기 데이터(`dur.json`)는 `ml/data/`에 두고, 앱에는 주성분만 `mobile/src/data/ingredients.json`으로 저장. "같이 먹어도 될까?"는 앱 심사(지침 1.4.1) 때문에 1.0 빌드 3에서 뺐음 |
 | `python3 ml/scripts/fetch_dur.py --from-raw` | 받아 둔 원본으로 앱 데이터만 다시 만들기 |
 | `python3 ml/scripts/fetch_pharmacy.py` | 약국·공휴일 받기. 원본은 `ml/data/`, 앱 데이터는 `mobile/src/data/pharmacies.json`에 저장 |
-| `python3 ml/scripts/fetch_easy_drug.py` | e약은요 받기. 원본은 `ml/data/easy_raw.json`, 앱 데이터는 `mobile/src/data/easy.json`에 저장 (`--from-raw`로 앱 데이터만 다시 만들기) |
+| `python3 ml/scripts/fetch_easy_drug.py` | e약은요 받기. 원본은 `ml/data/easy_raw.json`, 변환한 데이터는 `ml/data/easy.json`에 저장 (`--from-raw`로 앱 데이터만 다시 만들기) |
 | `python3 ml/scripts/fetch_recalls.py` | 회수·판매중지 목록 받기 (`ml/data/recalls.json`). 앱이 받는 파일은 Actions가 `data` 브랜치에 올림 |
 | `python3 -I ml/scripts/test_fetch_recalls.py` | 회수 목록 변환 테스트 (네트워크 없이) |
 | `python3 -I ml/scripts/test_fetch_pharmacy.py` | 약국 응답 변환 테스트 (네트워크 불필요) |

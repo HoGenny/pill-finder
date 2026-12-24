@@ -1,9 +1,8 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, type ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
 
-import { Icon, type IconName } from '@/components/icon';
+import { Icon } from '@/components/icon';
 import { Notice } from '@/components/notice';
 import { AlrokLogo } from '@/components/alrok-logo';
 import { TabScreen } from '@/components/tab-screen';
@@ -70,41 +69,6 @@ function Card({
       ]}>
       {children}
     </Pressable>
-  );
-}
-
-function Tile({
-  icon,
-  title,
-  caption,
-  onPress,
-}: {
-  icon: IconName;
-  title: string;
-  caption: string;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Card label={title} onPress={onPress} style={styles.tile}>
-      <Icon name={icon} size={26} color={theme.accent} />
-      <View style={styles.tileText}>
-        <ThemedText style={styles.cardTitle}>{title}</ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.caption}>
-          {caption}
-        </ThemedText>
-      </View>
-    </Card>
-  );
-}
-
-/** 상황별 약 안내 카드의 안내(i) 아이콘. Icon과 같은 24×24 선 아이콘이다. */
-function GuideIcon({ color }: { color: string }) {
-  return (
-    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round">
-      <Circle cx={12} cy={12} r={9} />
-      <Path d="M12 11v5.5M12 7.5v.01" strokeWidth={2.2} />
-    </Svg>
   );
 }
 
@@ -177,32 +141,14 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      <View style={styles.grid}>
-        <Tile
-          icon="receipt"
-          title="약봉투 찍어 등록"
-          caption="내 약통에 자동 정리"
-          onPress={() => router.push('/bag')}
-        />
-        <Tile
-          icon="shield"
-          title="같이 먹어도 될까?"
-          caption="병용금기·중복 성분"
-          onPress={() => router.push('/interaction')}
-        />
-      </View>
-
-      <Card
-        label="상황별 약 안내. 술 마셨을 때, 두통·생리통"
-        onPress={() => router.push('/guide')}
-        style={styles.rowCard}>
+      <Card label="약봉투 찍어 등록. 내 약통에 자동 정리" onPress={() => router.push('/bag')} style={styles.rowCard}>
         <View style={[styles.rowIcon, { backgroundColor: theme.accentSoft }]}>
-          <GuideIcon color={theme.accent} />
+          <Icon name="receipt" color={theme.accent} />
         </View>
         <View style={styles.rowText}>
-          <ThemedText style={styles.cardTitle}>상황별 약 안내</ThemedText>
+          <ThemedText style={styles.cardTitle}>약봉투 찍어 등록</ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.caption}>
-            술 마셨을 때 · 두통·생리통
+            내 약통에 자동 정리
           </ThemedText>
         </View>
         <Icon name="chevron" size={18} color={theme.textSecondary} strokeWidth={2} />
@@ -328,22 +274,8 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: 700,
   },
-  grid: {
-    flexDirection: 'row',
-    gap: 12,
-  },
   card: {
     borderRadius: 24,
-  },
-  tile: {
-    flex: 1,
-    minHeight: 108,
-    padding: 16,
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  tileText: {
-    gap: 2,
   },
   cardTitle: {
     fontSize: 15,

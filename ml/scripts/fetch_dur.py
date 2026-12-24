@@ -1,4 +1,4 @@
-"""식약처 DUR(의약품안전사용서비스) 정보와 제품 주성분을 받아 앱의 "같이 먹어도 될까?" 데이터로 만든다.
+"""식약처 DUR(의약품안전사용서비스) 정보와 제품 주성분을 받아 앱의 약 상세에 보여 줄 주성분 데이터를 만든다.
 
 준비:
     공공데이터포털에서 아래 세 API를 활용신청한다. 인증키는 낱알식별 정보와 같은 ml/.env 키를 쓴다.
@@ -12,7 +12,8 @@
 
 결과:
     ml/data/dur_*_raw.json, ml/data/ingredients_raw.json   API 원본
-    mobile/src/data/dur.json                               앱이 읽는 성분·금기 데이터
+    ml/data/dur.json                                       성분·금기 데이터 (앱에는 넣지 않는다)
+    mobile/src/data/ingredients.json                       앱이 읽는 제품별 주성분
 """
 
 from __future__ import annotations
@@ -35,7 +36,8 @@ _spec.loader.exec_module(pill_info)
 ROOT = pill_info.ROOT
 DATA = ROOT / "ml" / "data"
 PILLS = ROOT / "mobile" / "src" / "data" / "pills.json"
-APP_OUT = ROOT / "mobile" / "src" / "data" / "dur.json"
+DUR_OUT = DATA / "dur.json"
+APP_OUT = ROOT / "mobile" / "src" / "data" / "ingredients.json"
 
 BASE = "https://apis.data.go.kr/1471000"
 SOURCES = {
@@ -235,10 +237,10 @@ def build() -> None:
             reasons.append(reason)
         pairs.add((min(a, b), max(a, b), reasons.index(reason)))
 
-    # 데이터 기준일: 원본을 받은 날 (세 원본 중 가장 먼저 받은 날). 앱은 "식약처 DUR 정보 기준 · 날짜"로 보여 준다.
+    # 데이터 기준일: 원본을 받은 날 (세 원본 중 가장 먼저 받은 날).
     fetched = min(dt.date.fromtimestamp((DATA / f"{name}_raw.json").stat().st_mtime) for name in SOURCES)
 
-    app = {
+    dur = {
         "source": "식품의약품안전처 DUR 성분정보·의약품 제품 허가정보",
         "date": fetched.isoformat(),
         "ingredients": ingr_names,
@@ -247,6 +249,14 @@ def build() -> None:
         "reasons": reasons,
         "pairs": sorted(pairs),
         "products": products,
+    }
+    DUR_OUT.write_text(json.dumps(dur, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    # 앱에는 주성분 이름만 넣는다. 병용금기 데이터는 넣지 않는다.
+    app = {
+        "source": "식품의약품안전처 의약품 제품 허가정보",
+        "date": fetched.isoformat(),
+        "ingredients": ingr_names,
+        "products": {seq: ingr_ids for seq, (ingr_ids, _) in products.items()},
     }
     APP_OUT.write_text(json.dumps(app, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     size_kb = APP_OUT.stat().st_size / 1000

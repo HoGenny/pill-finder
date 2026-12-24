@@ -1,4 +1,4 @@
-"""식약처 e약은요(의약품개요정보)를 받아 앱의 "술과 약", "두통·생리통 성분 안내" 데이터로 만든다.
+"""식약처 e약은요(의약품개요정보)를 받아 "술과 약", "두통·생리통 성분 안내" 데이터로 만든다. (지금은 앱에 넣지 않는다)
 
 앱은 약을 고르거나 권하지 않는다. 식약처가 공개한 설명서 문장을 그대로 모아 보여 줄 뿐이다.
 
@@ -12,7 +12,7 @@
 
 결과:
     ml/data/easy_raw.json          API 원본
-    mobile/src/data/easy.json      앱이 읽는 데이터
+    ml/data/easy.json              변환한 데이터 (앱에는 넣지 않는다)
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ _spec.loader.exec_module(pill_info)
 ROOT = pill_info.ROOT
 RAW = ROOT / "ml" / "data" / "easy_raw.json"
 PILLS = ROOT / "mobile" / "src" / "data" / "pills.json"
-DUR = ROOT / "mobile" / "src" / "data" / "dur.json"
-APP_OUT = ROOT / "mobile" / "src" / "data" / "easy.json"
+DUR = ROOT / "ml" / "data" / "dur.json"
+APP_OUT = ROOT / "ml" / "data" / "easy.json"
 
 URL = "https://apis.data.go.kr/1471000/DrbEasyDrugInfoService/getDrbEasyDrugList"
 PAGE_SIZE = 100

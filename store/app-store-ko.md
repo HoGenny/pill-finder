@@ -19,7 +19,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 
 심사 없이 언제든 바꿀 수 있는 칸이다. 평소에는 아래 문구를 쓰고, 인식하는 약이 늘어나는 업데이트 때는 그 소식을 첫 문장에 넣는다.
 
-"이 약 뭐지?" 싶을 땐 알록으로 찍어 보세요. 약봉투 한 장으로 내 약통을 정리하고, 같이 먹어도 되는지 확인부터 복약 알림, 지금 문 연 약국 찾기까지 로그인 없이 바로 쓸 수 있어요.
+"이 약 뭐지?" 싶을 땐 알록으로 찍어 보세요. 약봉투 한 장으로 내 약통을 정리하고, 복약 알림부터 지금 문 연 약국 찾기까지 로그인 없이 바로 쓸 수 있어요.
 
 ## 설명 (4000자)
 
@@ -45,17 +45,6 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 
 ■ 궁금한 약 정보를 한눈에
 - 제조사, 일반·전문의약품 구분, 주성분, 앞뒤 각인, 모양과 색, 성상을 낱알 사진과 함께 보여 드려요.
-
-
-■ 이 약들, 같이 먹어도 될까?
-- 여러 약을 고르면 식약처 DUR 정보로 병용금기 조합과 겹치는 성분이 있는지 알려 드려요.
-
-
-■ 상황별 약 안내
-- 술을 마셨을 때: 내 약통에 있는 약의 식약처 설명서(e약은요)에서 술 관련 주의 문장을 모아 보여 드려요.
-- 두통·생리통: 효능에 두통·생리통이 적힌 일반의약품을 성분 계열별로 묶고, 설명서의 주의 문장을 고치지 않고 그대로 보여 드려요.
-- 내 약통에 있는 약과 성분이 겹치거나 같이 먹으면 안 되는 성분이 있으면 알려 드려요.
-- 알록은 약을 골라 드리거나 순위를 매기지 않아요. 목록은 가나다순이에요. 어떤 약을 먹을지는 약사에게 물어봐 주세요.
 
 
 ■ 약봉투만 찍으면 내 약통 정리 끝
@@ -84,7 +73,6 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 
 ■ 이런 분께 추천해요
 - 서랍에서 나온 알약이 무슨 약인지 궁금한 분
-- 여러 약을 함께 먹어도 되는지 걱정되는 분
 - 약 먹는 시간을 자주 놓치는 분
 - 부모님이 드시는 약을 대신 챙겨 드리는 분
 - 밤이나 휴일에 문 연 약국을 급하게 찾는 분
@@ -92,7 +80,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 
 ■ 꼭 읽어 주세요
 - 알록이 보여 주는 결과는 참고용이에요. 약을 먹거나 바꾸기 전에는 반드시 약사나 의사에게 확인해 주세요.
-- 알록은 진단이나 치료를 대신하지 않아요.
+- 알록은 진단이나 치료를 대신하지 않고, 약을 권하거나 함께 먹어도 되는지 판단해 드리지 않아요.
 - 알록은 공공데이터를 활용해 개인이 만든 앱이며, 정부 기관을 대표하지 않아요.
 - 약국 영업 여부는 등록된 영업시간을 기준으로 보여 드려요. 실제와 다를 수 있으니 가기 전에 전화로 확인해 주세요.
 
@@ -106,7 +94,7 @@ App Store Connect → 앱 → 배포 → 1.0 준비 중 화면에 그대로 붙�
 
 
 ■ 데이터 출처
-- 식품의약품안전처 의약품 낱알식별 정보, 의약품 제품 허가정보, DUR 성분정보, 의약품개요정보(e약은요), 의약품 회수·판매중지 정보 (공공데이터포털)
+- 식품의약품안전처 의약품 낱알식별 정보, 의약품 제품 허가정보, 의약품 회수·판매중지 정보 (공공데이터포털)
 - 국립중앙의료원 전국 약국 정보 (공공데이터포털)
 - 사진 인식 모델은 과학기술정보통신부의 재원으로 한국지능정보사회진흥원의 지원을 받아 구축된 "약품식별 인공지능 개발을 위한 경구약제 이미지 데이터"를 활용하여 학습했습니다.
 
@@ -120,12 +108,12 @@ https://hogenny.github.io/pill-finder/
 Apple은 이름·부제·키워드를 합쳐서 검색에 쓴다. 이름과 부제에 이미 있는 낱말(알약, 검색, 복약, 알림, 약국, 찾기, 사진, 각인)은 여기에 다시 넣지 않는다.
 
 ```
-의약품,약검색,약정보,약이름,낱알식별,약봉투,약통,병용금기,DUR,심야약국,휴일약국,복용,약알람,알람,투약,처방약,상비약,약모양,회수,약먹는시간,약관리,캡슐,정제,약품,먹는약
+의약품,약검색,약정보,약이름,낱알식별,약봉투,약통,심야약국,휴일약국,복용,약알람,알람,투약,처방약,상비약,약모양,회수,약먹는시간,약관리,캡슐,정제,약품,먹는약
 ```
 
 ## 스크린샷 (6.9인치, 1320×2868)
 
-`store/screenshots/` 의 01~06을 6.9인치 칸에 순서대로 올린다. 6.9인치만 올리면 작은 화면 크기는 Apple이 줄여서 쓴다.
+`store/screenshots/` 의 01~05를 6.9인치 칸에 순서대로 올린다. 6.9인치만 올리면 작은 화면 크기는 Apple이 줄여서 쓴다.
 
 칸마다 받는 크기가 달라서 다른 칸에 올리면 "파일 크기가 유효하지 않습니다"가 뜬다. 6.3인치 칸(한국어 화면에서는 "15.5cm 또는 15.9cm 디스플레이")에는 `store/screenshots-6.3/` (1206×2622)을 올린다. 둘 다 `store/make-screenshots.py`가 만든다.
 
@@ -140,14 +128,13 @@ Alrok helps users identify pills and manage their medications. All features work
 
 - Photo search: tap the camera button and take or choose a photo of a single pill. Recognition runs on-device with a Core ML model; photos are not uploaded. The model currently recognizes 904 pills. When the imprint text on the pill is legible, the app also reads it on-device (Apple Vision) and searches all 25,532 MFDS pills. The results screen also offers search by shape, color and imprint.
 - Search by imprint/shape/color: Home > "모양·색·각인".
-- Interaction check: Home > "같이 먹어도 될까?" uses the Korean MFDS DUR data.
-- Situation guide: Home > "상황별 약 안내" card (below "같이 먹어도 될까?"), with two tabs: "술 마셨을 때" (after drinking alcohol) and "두통·생리통" (headache and period pain; painkiller leaflets usually list both, so they share one list and each ingredient family is tagged with the symptoms its leaflets list). It is also reachable from 내 약통 tab > "술 마셨을 때 확인하기" and from a pill detail screen whose leaflet mentions alcohol. The headache and period-pain tab works right away. The alcohol tab reads the user's own medicines, so add one first: 내 약통 tab > "+" > "사진 없이 직접 입력할게요" > search a name such as 타이레놀 and pick it > "저장" > "내 약통에 등록". The guide shows the alcohol-related sentences from the leaflets of the medicines in the user's cabinet, and the ingredient families of over-the-counter medicines whose approved indications list headache or period pain. All leaflet sentences are quoted verbatim from the MFDS "e약은요" (Easy Drug Information) public leaflets with the source and date shown. The app does not recommend, rank or sell any drug: lists are in Korean alphabetical order and labeled as such, it never says how many hours to wait after drinking, and every guide screen ends with example questions to ask a pharmacist and a button to find a nearby pharmacy to ask them. The alcohol tab links to the painkiller tab only as "술 마신 날, 진통제 설명서의 술 주의 문장 보기" (view the alcohol warnings in painkiller leaflets): in that view each ingredient family shows its leaflet's alcohol warnings first and the product names stay collapsed until tapped. It also flags ingredients that overlap or are contraindicated with the user's own medicines (MFDS DUR data).
+- Medicine details show public product data only: maker, prescription/OTC status, ingredients, imprint, shape, color and appearance.
 - Nearby pharmacies: the 약국 tab uses location only while the app is in use. Pharmacy data covers South Korea only. Outside Korea (no pharmacy within 80 km) the tab shows a notice that only Korean pharmacies are included. In Korea it lists pharmacies within 5 km with open now / late night / holiday filters. If none within 5 km matches the selected filters (for example open now, late at night), it searches farther with the same filters and shows the 10 nearest matches. If you can simulate a location, Seoul (37.5663, 126.9779) shows the full list.
 - Medication reminders and recall alerts use local notifications, only if the user allows notifications.
 
 Sign in (optional) only backs up the user's medicine cabinet and medication reminders. You can test it with Sign in with Apple; Kakao login needs a Korean Kakao account. Account deletion: Home > person icon (top right) > 계정 삭제 at the bottom of the settings screen (visible after signing in).
 
-Alrok is an information and reminder tool. It does not diagnose, prescribe, sell medicine, or connect users with medical providers. All drug, interaction, recall and pharmacy information comes from public government open data (Korean Ministry of Food and Drug Safety and National Medical Center, data.go.kr), and every result screen tells users to confirm with a pharmacist or doctor. The photo model was trained on a public dataset provided by NIA (AI Hub), and the app states how many pills it recognizes.
+Alrok is an information and reminder tool. It does not diagnose, recommend treatment, check drug interactions, calculate doses, take health measurements, prescribe, sell medicine, or connect users with medical providers. All drug, recall and pharmacy information comes from public government open data (Korean Ministry of Food and Drug Safety and National Medical Center, data.go.kr), and every result screen tells users to confirm with a pharmacist or doctor. The photo model was trained on a public dataset provided by NIA (AI Hub), and the app states how many pills it recognizes.
 ```
 
 ### 제출 직전에 확인할 것
